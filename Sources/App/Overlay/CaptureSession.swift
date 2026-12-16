@@ -11,6 +11,8 @@ struct CaptureResult {
     var pixelRect: CGRect
     var display: DisplayInfo
     var date = Date()
+    /// 截图时的前台应用名（文件名模板 {app}）。
+    var appName = ""
 }
 
 enum CaptureOutputAction {

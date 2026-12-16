@@ -7,16 +7,23 @@ final class AppController {
     let settings = SettingsModel()
     let hotkeyStatus = HotkeyStatusModel()
     let router = ActionRouter()
+    lazy var output = OutputController(settings: settings)
     lazy var capture = CaptureCoordinator(settings: settings)
+    lazy var history = HistoryController(limit: settings.settings.history.limit)
+    lazy var pins = PinManager(settings: settings, output: output)
 
     private var hotkeyCenter: HotkeyCenter?
     private var statusItem: StatusItemController?
     private var settingsWindow: SettingsWindowController?
     private var onboardingWindow: OnboardingWindowController?
     private var hotkeysSuspended = false
+    private var delayTimer: Timer?
+    /// 录屏中替换菜单栏菜单。
+    var statusMenuOverride: (() -> [NSMenuItem])?
 
     func start() {
         ThemeApplier.apply(settings.settings.theme)
+        configureCapture()
         registerActions()
 
         hotkeyCenter = HotkeyCenter { [weak self] action in
@@ -33,11 +40,10 @@ final class AppController {
         NotificationCenter.default.addObserver(self, selector: #selector(recordingDidEnd),
                                                name: .kkShortcutRecordingDidEnd, object: nil)
 
-        statusItem = StatusItemController(router: router)
+        statusItem = StatusItemController(app: self)
 
         if let error = settings.loadError {
-            Alerts.show(title: "设置文件已损坏",
-                        message: "已恢复为默认设置。\(error)")
+            Alerts.show(title: "设置文件已损坏", message: "已恢复为默认设置。\(error)")
         }
         if !settings.settings.hasCompletedOnboarding || !Permissions.requiredPermissionsGranted {
             showOnboarding()
@@ -48,14 +54,132 @@ final class AppController {
         hotkeyCenter?.unregisterAll()
     }
 
+    // MARK: - 截图
+
+    private func configureCapture() {
+        capture.configureSession = { [weak self] session in
+            guard let self else { return [] }
+            let features = SessionFeatures(session: session, history: self.history, capturer: self.capture.capturer,
+                                           settings: self.settings.settings.capture)
+            session.commandHandler = { command, isRepeat in features.handle(command, isRepeat: isRepeat) }
+            return [features]
+        }
+        capture.onResult = { [weak self] action, result in
+            self?.handleCaptureResult(action, result)
+        }
+    }
+
+    func handleCaptureResult(_ action: CaptureOutputAction, _ result: CaptureResult) {
+        history.add(result)
+        output.autoSaveIfNeeded(result.image, appName: result.appName)
+        switch action {
+        case .copy: output.copy(result.image, appName: result.appName)
+        case .save: output.saveWithPanel(result.image, appName: result.appName)
+        case .pin: pins.pin(result: result)
+        case .cancel: break
+        }
+    }
+
+    /// ⇧F1：直接截取上一次的区域并复制。
+    private func captureLastRegion() {
+        guard let last = history.entries.first else {
+            Toast.show("还没有截图历史，先进行一次截图")
+            capture.start(.interactive)
+            return
+        }
+        guard Permissions.ensureScreenRecording() else { return }
+        Task { @MainActor in
+            do {
+                let result = try await capture.captureSilently(display: last.displayID, pixelRect: last.pixelRect)
+                handleCaptureResult(.copy, result)
+                Toast.show("已截取上一次的区域（\(Int(result.pixelRect.width))×\(Int(result.pixelRect.height))）")
+            } catch {
+                Alerts.show(title: "截屏失败", message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func captureDelayed() {
+        delayTimer?.invalidate()
+        var remaining = max(1, settings.settings.capture.delaySeconds)
+        Toast.show("\(remaining) 秒后截图", duration: 1.2)
+        delayTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                remaining -= 1
+                if remaining <= 0 {
+                    timer.invalidate()
+                    Toast.hide()
+                    // 等提示窗口消失后再抓屏
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self?.capture.start(.interactive) }
+                } else {
+                    Toast.show("\(remaining)", duration: 1.2)
+                }
+            }
+        }
+    }
+
+    private func captureActiveWindow() {
+        guard let w = WindowList.frontmostAppWindow() else {
+            Toast.show("没有找到当前活动窗口")
+            return
+        }
+        capture.start(.globalRect(w.frame))
+    }
+
+    private func captureFixedSize() {
+        guard let (w, h) = SizePrompt.ask(presets: settings.settings.capture.sizePresets, addPreset: { [weak self] p in
+            self?.settings.update { if !$0.capture.sizePresets.contains(p) { $0.capture.sizePresets.append(p) } }
+        }) else { return }
+        capture.start(.size(width: w, height: h))
+    }
+
     // MARK: - 动作注册
 
     private func registerActions() {
-        router.register(.openSettings) { [weak self] in self?.showSettings() }
-        router.register(.showOnboarding) { [weak self] in self?.showOnboarding() }
-        router.register(.captureScreen) { [weak self] in self?.capture.start(.interactive) }
-        router.register(.captureFullScreen) { [weak self] in self?.capture.start(.fullScreen) }
-        hotkeyStatus.handled = router.handledActions
+        let r = router
+        r.register(.openSettings) { [weak self] in self?.showSettings() }
+        r.register(.showOnboarding) { [weak self] in self?.showOnboarding() }
+        r.register(.captureScreen) { [weak self] in self?.capture.start(.interactive) }
+        r.register(.captureFullScreen) { [weak self] in self?.capture.start(.fullScreen) }
+        r.register(.captureLastRegion) { [weak self] in self?.captureLastRegion() }
+        r.register(.captureDelayed) { [weak self] in self?.captureDelayed() }
+        r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
+        r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
+
+        r.register(.pinClipboard) { [weak self] in self?.pins.pinClipboard() }
+        r.register(.togglePinsVisibility) { [weak self] in self?.pins.toggleAllVisibility() }
+        r.register(.disablePinPassthrough) { [weak self] in self?.pins.disablePassthroughForAll() }
+        r.register(.closeAllPins) { [weak self] in self?.pins.closeAll() }
+        r.register(.restoreClosedPin) { [weak self] in self?.pins.restoreLastClosed() }
+        r.register(.nextPinGroup) { [weak self] in self?.pins.cycleGroup(1) }
+        r.register(.previousPinGroup) { [weak self] in self?.pins.cycleGroup(-1) }
+
+        let copyActions: [AppAction] = [.copyHistory1, .copyHistory2, .copyHistory3]
+        let pinActions: [AppAction] = [.pinHistory1, .pinHistory2, .pinHistory3]
+        for (i, a) in copyActions.enumerated() {
+            r.register(a) { [weak self] in self?.history.copy(at: i) }
+        }
+        for (i, a) in pinActions.enumerated() {
+            r.register(a) { [weak self] in self?.pinHistory(at: i) }
+        }
+        r.register(.quickSaveLastCapture) { [weak self] in
+            guard let self, let img = self.history.image(at: 0) else {
+                Toast.show("没有截图历史")
+                return
+            }
+            self.output.quickSave(img)
+        }
+        hotkeyStatus.handled = r.handledActions
+    }
+
+    func pinHistory(at index: Int) {
+        guard let entry = history.entries[safe: index], let img = history.image(at: index) else {
+            Toast.show("没有第 \(index + 1) 张截图历史")
+            return
+        }
+        let scale = entry.displayScale
+        let pointSize = CGSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale)
+        pins.pin(.image(img, pointSize: pointSize))
     }
 
     // MARK: - 快捷键
@@ -85,6 +209,14 @@ final class AppController {
     private func settingsDidChange(from old: AppSettings, to new: AppSettings) {
         if old.theme != new.theme { ThemeApplier.apply(new.theme) }
         if old.hotkeys != new.hotkeys { applyHotkeys() }
+        if old.history.limit != new.history.limit { history.setLimit(new.history.limit) }
+        if old.history.pinHistoryLimit != new.history.pinHistoryLimit { pins.history.setLimit(new.history.pinHistoryLimit) }
+        if old.pin.joinAllSpaces != new.pin.joinAllSpaces {
+            pins.pins.forEach { $0.applyCollectionBehavior(joinAllSpaces: new.pin.joinAllSpaces) }
+        }
+        if old.pin.showShadow != new.pin.showShadow {
+            pins.pins.forEach { $0.hasShadow = new.pin.showShadow }
+        }
     }
 
     // MARK: - 窗口
@@ -104,5 +236,44 @@ final class AppController {
             }
         }
         onboardingWindow?.present()
+    }
+}
+
+/// 指定尺寸输入（px / pt）。
+@MainActor
+enum SizePrompt {
+    static func ask(presets: [String], addPreset: (String) -> Void) -> (CGFloat, CGFloat)? {
+        let field = NSComboBox(frame: NSRect(x: 0, y: 28, width: 200, height: 24))
+        field.addItems(withObjectValues: presets)
+        field.stringValue = presets.first ?? "800x600"
+        let unit = NSSegmentedControl(labels: ["px", "pt"], trackingMode: .selectOne, target: nil, action: nil)
+        unit.frame = NSRect(x: 0, y: 0, width: 100, height: 24)
+        unit.selectedSegment = 0
+        let save = NSButton(checkboxWithTitle: "加入预设", target: nil, action: nil)
+        save.frame = NSRect(x: 110, y: 0, width: 100, height: 24)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 56))
+        container.addSubview(field)
+        container.addSubview(unit)
+        container.addSubview(save)
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "指定尺寸截图"
+        alert.informativeText = "输入宽 × 高，例如 1280x720。选区会以鼠标位置为中心，之后仍可调整。"
+        alert.accessoryView = container
+        alert.addButton(withTitle: "开始")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.lowercased().replacingOccurrences(of: " ", with: "")
+        let parts = text.split(whereSeparator: { $0 == "x" || $0 == "×" || $0 == "*" })
+        guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w >= 1, h >= 1 else {
+            Toast.show("无法识别的尺寸：\(field.stringValue)")
+            return nil
+        }
+        if save.state == .on { addPreset("\(Int(w))x\(Int(h))") }
+        let scale = unit.selectedSegment == 1
+            ? (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.backingScaleFactor ?? 2
+            : 1
+        return (CGFloat(w) * scale, CGFloat(h) * scale)
     }
 }

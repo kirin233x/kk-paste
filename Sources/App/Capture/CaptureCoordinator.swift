@@ -12,8 +12,9 @@ final class CaptureCoordinator {
 
     /// 会话完成后的输出处理（M2 历史、M3 贴图等通过它接入）。
     var onResult: ((CaptureOutputAction, CaptureResult) -> Void)?
-    /// 会话创建后、显示前的配置钩子（检测器、标注、历史回溯等）。
-    var configureSession: ((CaptureSession) -> Void)?
+    /// 会话创建后、显示前的配置钩子（检测器、标注、历史回溯等），返回需要随会话存活的对象。
+    var configureSession: ((CaptureSession) -> [AnyObject])?
+    private var attachments: [AnyObject] = []
 
     init(settings: SettingsModel) {
         self.settings = settings
@@ -25,6 +26,10 @@ final class CaptureCoordinator {
         case interactive
         case fullScreen
         case region(display: UInt32, pixelRect: CGRect)
+        /// CG 全局坐标（point）中的矩形，例如窗口 frame。
+        case globalRect(CGRect)
+        /// 以鼠标为中心的指定像素尺寸。
+        case size(width: CGFloat, height: CGFloat)
     }
 
     func start(_ mode: StartMode = .interactive) {
@@ -42,7 +47,7 @@ final class CaptureCoordinator {
                 let session = CaptureSession(displays: displays, settings: captureSettings)
                 session.onFinish = { [weak self] action, result in self?.finish(action, result) }
                 session.onColorFormatChange = { [weak self] f in self?.settings.update { $0.capture.colorFormat = f } }
-                configureSession?(session)
+                attachments = configureSession?(session) ?? []
                 self.session = session
                 var initial: (display: Int, pixelRect: CGRect)?
                 switch mode {
@@ -56,6 +61,25 @@ final class CaptureCoordinator {
                 case .region(let id, let rect):
                     if let i = displays.firstIndex(where: { $0.info.id == id }) {
                         initial = (i, rect)
+                    }
+                case .globalRect(let cg):
+                    let space = session.space
+                    let center = space.appKitPoint(fromCG: CGPoint(x: cg.midX, y: cg.midY))
+                    if let i = displays.firstIndex(where: { $0.info.frame.contains(center) }) {
+                        let info = displays[i].info
+                        let local = space.localRect(fromCG: cg, in: info).intersection(CGRect(origin: .zero, size: info.frame.size))
+                        initial = (i, PixelMath.pixelRect(fromLocal: local, scale: info.scale))
+                    }
+                case .size(let w, let h):
+                    let mouse = NSEvent.mouseLocation
+                    if let i = displays.firstIndex(where: { $0.info.frame.contains(mouse) }) ?? displays.indices.first {
+                        let info = displays[i].info
+                        let local = session.space.localPoint(fromAppKit: mouse, in: info)
+                        let px = PixelMath.pixel(fromLocal: local, scale: info.scale, pixelSize: info.pixelSize)
+                        var ed = SelectionEditor(bounds: CGRect(origin: .zero, size: info.pixelSize),
+                                                 rect: CGRect(x: px.x - w / 2, y: px.y - h / 2, width: 1, height: 1))
+                        ed.setSize(width: w, height: h)
+                        if let r = ed.rect { initial = (i, r) }
                     }
                 }
                 session.show(initialSelection: initial)
@@ -77,7 +101,9 @@ final class CaptureCoordinator {
         guard rect.width >= 1, rect.height >= 1, let image = frozen.image.cropping(to: rect) else {
             throw CaptureError.failed("区域无效")
         }
-        return CaptureResult(image: image, original: image, pixelRect: rect, display: frozen.info)
+        var result = CaptureResult(image: image, original: image, pixelRect: rect, display: frozen.info)
+        result.appName = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+        return result
     }
 
     func cancel() {
@@ -87,11 +113,14 @@ final class CaptureCoordinator {
     private func finish(_ action: CaptureOutputAction, _ result: CaptureResult?) {
         session?.close()
         session = nil
+        attachments = []
+        let appName = previousApp?.localizedName ?? ""
         if action != .save {
             previousApp?.activate()
         }
         previousApp = nil
-        guard let result else { return }
+        guard var result else { return }
+        result.appName = appName
         if let onResult {
             onResult(action, result)
         } else {

@@ -1,61 +1,178 @@
 import AppKit
 import KKCore
 
-/// 菜单栏图标与菜单。
+/// 菜单栏图标与菜单（菜单在每次打开时重建，以反映历史、贴图组等最新状态）。
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
-    private let router: ActionRouter
-    private let loginItem = NSMenuItem(title: "登录时启动", action: nil, keyEquivalent: "")
+    private unowned let app: AppController
+    private let menu = NSMenu()
 
-    init(router: ActionRouter) {
-        self.router = router
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    init(app: AppController) {
+        self.app = app
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-        if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "scissors", accessibilityDescription: "kkpaste")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "kkpaste"
-        }
-        statusItem.menu = buildMenu()
-    }
-
-    private func buildMenu() -> NSMenu {
-        let menu = NSMenu()
+        setIdleIcon()
         menu.delegate = self
-        menu.addItem(actionItem("截图", .captureScreen))
-        menu.addItem(actionItem("截取全屏", .captureFullScreen))
-        menu.addItem(.separator())
-        menu.addItem(actionItem("设置…", .openSettings, key: ","))
-        menu.addItem(actionItem("权限与引导…", .showOnboarding))
-        menu.addItem(.separator())
-        loginItem.target = self
-        loginItem.action = #selector(toggleLaunchAtLogin)
-        menu.addItem(loginItem)
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出 kkpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
-        return menu
+        menu.autoenablesItems = false
+        statusItem.menu = menu
     }
 
-    private func actionItem(_ title: String, _ action: AppAction, key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(performAction(_:)), keyEquivalent: key)
-        item.target = self
-        item.representedObject = action.rawValue
-        return item
+    func setIdleIcon() {
+        guard let button = statusItem.button else { return }
+        let image = NSImage(systemSymbolName: "scissors", accessibilityDescription: "kkpaste")
+        image?.isTemplate = true
+        button.image = image
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.toolTip = "kkpaste"
     }
 
-    @objc private func performAction(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let action = AppAction(rawValue: raw) else { return }
-        router.perform(action)
+    /// 录屏中：红点 + 计时。
+    func setRecordingIcon(elapsed: TimeInterval, paused: Bool) {
+        guard let button = statusItem.button else { return }
+        let image = NSImage(systemSymbolName: paused ? "pause.circle.fill" : "record.circle.fill",
+                            accessibilityDescription: "录制中")?
+            .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
+        image?.isTemplate = false
+        button.image = image
+        let s = Int(elapsed)
+        button.title = String(format: " %02d:%02d", s / 60, s % 60)
+        button.imagePosition = .imageLeading
+        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     }
+
+    var button: NSStatusBarButton? { statusItem.button }
+
+    // MARK: 菜单
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        loginItem.state = LaunchAtLogin.isOn ? .on : .off
+        menu.removeAllItems()
+        if let custom = app.statusMenuOverride?() {
+            custom.forEach { menu.addItem($0) }
+            return
+        }
+        addAction(menu, "截图", .captureScreen)
+        addAction(menu, "截取全屏", .captureFullScreen)
+        addAction(menu, "截取活动窗口", .captureActiveWindow)
+        addAction(menu, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
+        addAction(menu, "指定尺寸截图…", .captureFixedSize)
+        addAction(menu, "截取上一次的区域", .captureLastRegion)
+        addAction(menu, "白板", .whiteboard)
+        addAction(menu, "透明白板", .transparentWhiteboard)
+        addAction(menu, "截图并识别文字", .captureAndOCR)
+        menu.addItem(.separator())
+        addAction(menu, "开始录屏", .recordToggle)
+        addAction(menu, "视频转 GIF…", .convertVideoToGIF)
+        menu.addItem(.separator())
+        addAction(menu, "剪贴板贴为贴图", .pinClipboard)
+        addAction(menu, app.pins.allHidden ? "显示所有贴图" : "隐藏所有贴图", .togglePinsVisibility)
+        addAction(menu, "取消所有贴图的鼠标穿透", .disablePinPassthrough)
+        addAction(menu, "关闭所有贴图", .closeAllPins)
+        buildPinGroupMenu(menu)
+        buildPinHistoryMenu(menu)
+        menu.addItem(.separator())
+        buildHistoryMenu(menu)
+        addAction(menu, "全局取色器", .colorPicker)
+        addAction(menu, "识别剪贴板图片中的文字", .ocrClipboardImage)
+        addAction(menu, "识别剪贴板中的二维码 / 条码", .decodeBarcodeInClipboard)
+        menu.addItem(.separator())
+        addAction(menu, "设置…", .openSettings, key: ",")
+        addAction(menu, "权限与引导…", .showOnboarding)
+        menu.add("登录时启动", state: LaunchAtLogin.isOn) { [weak self] in self?.toggleLaunchAtLogin() }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "退出 kkpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
-    @objc private func toggleLaunchAtLogin() {
+    private func addAction(_ menu: NSMenu, _ title: String, _ action: AppAction, key: String = "") {
+        guard app.router.canPerform(action) else { return }
+        let item = menu.add(title, key: key) { [weak self] in self?.app.router.perform(action) }
+        if key.isEmpty, let combo = app.settings.combo(for: action) {
+            KeyEquivalent.apply(combo, to: item)
+        }
+    }
+
+    private func buildHistoryMenu(_ menu: NSMenu) {
+        let entries = app.history.entries
+        menu.submenu("最近截图（点击复制，⌥ 点击贴出）") { sub in
+            if entries.isEmpty {
+                sub.add("暂无", enabled: false) {}
+            }
+            let f = DateFormatter()
+            f.dateFormat = "MM-dd HH:mm:ss"
+            for (i, e) in entries.enumerated() {
+                let title = "\(i + 1).  \(Int(e.pixelRect.width))×\(Int(e.pixelRect.height))   \(f.string(from: e.date))"
+                let thumb = app.history.thumbnail(at: i, maxPixel: 160)
+                let copyItem = ClosureMenuItem(title, image: thumb) { [weak self] in self?.app.history.copy(at: i) }
+                sub.addItem(copyItem)
+                let pinItem = ClosureMenuItem("贴出 " + title, modifiers: .option, image: thumb) { [weak self] in
+                    self?.app.pinHistory(at: i)
+                }
+                pinItem.isAlternate = true
+                sub.addItem(pinItem)
+            }
+            if !entries.isEmpty {
+                sub.addItem(.separator())
+                sub.add("在 Finder 中显示") { NSWorkspace.shared.open(Paths.historyDirectory) }
+                sub.add("清空截图历史") { [weak self] in
+                    if Alerts.confirm(title: "清空截图历史？", message: "将删除磁盘上保存的全部历史截图。", confirm: "清空") {
+                        self?.app.history.store.removeAll()
+                    }
+                }
+            }
+        }
+    }
+
+    private func buildPinHistoryMenu(_ menu: NSMenu) {
+        let pins = app.pins
+        menu.submenu("贴图历史（恢复已关闭的贴图）") { sub in
+            if pins.history.entries.isEmpty { sub.add("暂无", enabled: false) {} }
+            let f = DateFormatter()
+            f.dateFormat = "MM-dd HH:mm:ss"
+            for meta in pins.history.entries {
+                let item = ClosureMenuItem("关闭于 \(f.string(from: meta.date))", image: pins.history.thumbnail(meta)) {
+                    pins.restore(meta.id)
+                }
+                sub.addItem(item)
+            }
+            if !pins.history.entries.isEmpty {
+                sub.addItem(.separator())
+                sub.add("清空贴图历史") { pins.history.clear() }
+            }
+        }
+    }
+
+    private func buildPinGroupMenu(_ menu: NSMenu) {
+        let pins = app.pins
+        menu.submenu("贴图组：\(pins.currentGroup)") { sub in
+            for g in pins.groups {
+                let count = pins.pins.filter { $0.state.group == g }.count
+                sub.add("\(g)（\(count)）", state: g == pins.currentGroup) { pins.switchGroup(to: g) }
+            }
+            sub.addItem(.separator())
+            sub.add("新建分组…") {
+                if let name = pins.promptGroupName(title: "新建贴图分组"), pins.createGroup(name) {
+                    pins.switchGroup(to: name)
+                }
+            }
+            sub.add("重命名当前分组…", enabled: pins.currentGroup != PinManager.defaultGroup) {
+                if let name = pins.promptGroupName(title: "重命名分组", initial: pins.currentGroup) {
+                    pins.renameGroup(pins.currentGroup, to: name)
+                }
+            }
+            sub.add("删除当前分组", enabled: pins.currentGroup != PinManager.defaultGroup) {
+                if Alerts.confirm(title: "删除分组「\(pins.currentGroup)」？", message: "组内的贴图会移到默认组。", confirm: "删除") {
+                    pins.deleteGroup(pins.currentGroup)
+                }
+            }
+            if pins.hasTemporarilyHidden {
+                sub.addItem(.separator())
+                sub.add("显示被暂时隐藏的贴图") { pins.showTemporarilyHidden() }
+            }
+        }
+    }
+
+    private func toggleLaunchAtLogin() {
         let target = !LaunchAtLogin.isOn
         do {
             try LaunchAtLogin.set(target)
@@ -65,11 +182,32 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             return
         }
         if LaunchAtLogin.status == .requiresApproval {
-            if Alerts.confirm(title: "需要在系统设置中允许",
-                              message: LaunchAtLogin.statusDescription,
-                              confirm: "打开登录项设置") {
+            if Alerts.confirm(title: "需要在系统设置中允许", message: LaunchAtLogin.statusDescription, confirm: "打开登录项设置") {
                 LaunchAtLogin.openSystemSettings()
             }
         }
+    }
+}
+
+/// 把 KeyCombo 显示为菜单项的快捷键提示。
+enum KeyEquivalent {
+    static func apply(_ combo: KeyCombo, to item: NSMenuItem) {
+        guard let ch = character(for: combo.keyCode) else { return }
+        item.keyEquivalent = ch
+        var mask: NSEvent.ModifierFlags = []
+        if combo.modifiers.contains(.command) { mask.insert(.command) }
+        if combo.modifiers.contains(.option) { mask.insert(.option) }
+        if combo.modifiers.contains(.control) { mask.insert(.control) }
+        if combo.modifiers.contains(.shift) { mask.insert(.shift) }
+        item.keyEquivalentModifierMask = mask
+    }
+
+    static func character(for keyCode: UInt32) -> String? {
+        if let n = KeyCodes.functionKeyNumbers[keyCode], let scalar = UnicodeScalar(NSF1FunctionKey + n - 1) {
+            return String(Character(scalar))
+        }
+        let name = KeyCodes.name(for: keyCode)
+        if name.count == 1 { return name.lowercased() }
+        return nil
     }
 }
