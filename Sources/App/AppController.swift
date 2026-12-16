@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import KKCore
 
 /// 应用的总协调者：持有各个子系统，并把 AppAction 注册到 ActionRouter。
@@ -11,6 +12,7 @@ final class AppController {
     lazy var capture = CaptureCoordinator(settings: settings)
     lazy var history = HistoryController(limit: settings.settings.history.limit)
     lazy var pins = PinManager(settings: settings, output: output)
+    lazy var recording = RecordingController(settings: settings)
 
     private var hotkeyCenter: HotkeyCenter?
     private var statusItem: StatusItemController?
@@ -25,6 +27,7 @@ final class AppController {
         ThemeApplier.apply(settings.settings.theme)
         configureCapture()
         configurePins()
+        configureRecording()
         registerActions()
 
         hotkeyCenter = HotkeyCenter { [weak self] action in
@@ -89,11 +92,19 @@ final class AppController {
                     return kind != .moved
                 }
                 DispatchQueue.main.async { [weak session] in session?.showHint("单击复制光标处颜色，Esc 退出") }
+            } else if purpose == .record {
+                DispatchQueue.main.async { [weak session] in session?.showHint("选择录制区域后按回车开始录制") }
             } else if purpose == .ocr {
                 DispatchQueue.main.async { [weak session] in session?.showHint("选择区域后按回车识别文字") }
             }
             session.commandHandler = { [weak session] command, isRepeat in
                 if annotation.handle(command) { return true }
+                if purpose == .record, command == .confirm || command == .copy {
+                    guard let session, let result = session.makeResult() else { NSSound.beep(); return true }
+                    session.cancel()
+                    self.recording.begin(display: result.display, pixelRect: result.pixelRect)
+                    return true
+                }
                 let wantsOCR = command == .ocr || (purpose == .ocr && (command == .confirm || command == .copy))
                 if wantsOCR {
                     guard let session, let result = session.makeResult() else { NSSound.beep(); return true }
@@ -108,6 +119,43 @@ final class AppController {
         capture.onResult = { [weak self] action, result in
             self?.handleCaptureResult(action, result)
         }
+    }
+
+    private func configureRecording() {
+        recording.onStatus = { [weak self] status in
+            guard let self else { return }
+            if let status {
+                self.statusItem?.setRecordingIcon(elapsed: status.elapsed, paused: status.paused)
+                self.statusMenuOverride = { [weak self] in self?.recordingMenu() ?? [] }
+            } else {
+                self.statusItem?.setIdleIcon()
+                self.statusMenuOverride = nil
+            }
+        }
+        recording.onFinished = { [weak self] url in
+            guard let self else { return }
+            VideoPreviewWindowController.show(url: url, settings: self.settings)
+        }
+    }
+
+    private func recordingMenu() -> [NSMenuItem] {
+        let paused = recording.isPaused
+        return [
+            ClosureMenuItem("停止录制并预览") { [weak self] in self?.recording.stop() },
+            ClosureMenuItem(paused ? "继续录制" : "暂停录制") { [weak self] in self?.recording.togglePause() },
+            .separator(),
+            ClosureMenuItem("放弃本次录制") { [weak self] in self?.recording.discard() },
+        ]
+    }
+
+    private func convertVideoToGIF() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie]
+        panel.allowsMultipleSelection = false
+        panel.message = "选择要转换为 GIF 的视频"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        VideoPreviewWindowController.show(url: url, settings: settings)
     }
 
     private func configurePins() {
@@ -213,6 +261,15 @@ final class AppController {
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
         r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
 
+        r.register(.recordToggle) { [weak self] in
+            guard let self else { return }
+            if self.recording.isRecording { self.recording.stop() } else { self.capture.start(.interactive, purpose: .record) }
+        }
+        r.register(.recordPauseResume) { [weak self] in
+            guard let self else { return }
+            if self.recording.isRecording { self.recording.togglePause() } else { Toast.show("当前没有正在进行的录制") }
+        }
+        r.register(.convertVideoToGIF) { [weak self] in self?.convertVideoToGIF() }
         r.register(.captureAndOCR) { [weak self] in self?.capture.start(.interactive, purpose: .ocr) }
         r.register(.colorPicker) { [weak self] in self?.capture.start(.interactive, purpose: .colorPicker) }
         r.register(.ocrClipboardImage) {

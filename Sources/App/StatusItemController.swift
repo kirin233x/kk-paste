@@ -62,7 +62,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         addAction(menu, "透明白板", .transparentWhiteboard)
         addAction(menu, "截图并识别文字", .captureAndOCR)
         menu.addItem(.separator())
-        addAction(menu, "开始录屏", .recordToggle)
+        addAction(menu, "录制区域…", .recordToggle)
+        if app.router.canPerform(.recordToggle) {
+            menu.add("录制全屏") { [weak self] in self?.app.recording.beginFullScreen() }
+            menu.add("录制当前窗口") { [weak self] in self?.app.recording.beginFrontWindow() }
+        }
         addAction(menu, "视频转 GIF…", .convertVideoToGIF)
         menu.addItem(.separator())
         addAction(menu, "剪贴板贴为贴图", .pinClipboard)

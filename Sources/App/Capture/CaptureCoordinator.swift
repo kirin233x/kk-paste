@@ -21,7 +21,7 @@ final class CaptureCoordinator {
     }
 
     var isActive: Bool { session != nil || starting }
-    enum Purpose { case normal, ocr, colorPicker }
+    enum Purpose { case normal, ocr, colorPicker, record }
     /// 当前会话的用途：普通截图、截图后识别文字、全局取色。
     private(set) var purpose: Purpose = .normal
     /// 当前（或即将显示的）会话是否为白板。

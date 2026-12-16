@@ -1,0 +1,153 @@
+import AVFoundation
+import AppKit
+import ImageIO
+import KKCore
+import UniformTypeIdentifiers
+
+/// 视频 → GIF。默认用 ImageIO 编码；本机已安装 gifski 时可选用（只检查本地路径，不联网）。
+enum GIFExporter {
+    static let gifskiCandidates = ["/opt/homebrew/bin/gifski", "/usr/local/bin/gifski"]
+
+    static var gifskiPath: String? {
+        gifskiCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    struct Options {
+        var fps: Int
+        var maxWidth: Int
+        var range: CMTimeRange
+        var useGifski: Bool
+    }
+
+    static func outputSize(for asset: AVAsset, maxWidth: Int) async throws -> (width: Int, height: Int) {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw RecordingError.failed("文件中没有视频轨道")
+        }
+        let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let r = CGRect(origin: .zero, size: natural).applying(transform)
+        return GIFPlanner.outputSize(source: CGSizeLike(w: abs(r.width), h: abs(r.height)), maxWidth: maxWidth)
+    }
+
+    private static func generator(for asset: AVAsset, size: (width: Int, height: Int), fps: Int) -> AVAssetImageGenerator {
+        let g = AVAssetImageGenerator(asset: asset)
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: size.width, height: size.height)
+        let tol = CMTime(value: 1, timescale: CMTimeScale(max(2, fps * 2)))
+        g.requestedTimeToleranceBefore = tol
+        g.requestedTimeToleranceAfter = tol
+        return g
+    }
+
+    /// 编码少量采样帧估算体积（单帧 GIF 的大小 × 帧数，ImageIO 不做帧间差分，因此误差较小）。
+    static func estimate(asset: AVAsset, options: Options) async throws -> Int {
+        let size = try await outputSize(for: asset, maxWidth: options.maxWidth)
+        let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
+        guard !times.isEmpty else { return 0 }
+        let g = generator(for: asset, size: size, fps: options.fps)
+        let picks = [0, times.count / 4, times.count / 2, times.count * 3 / 4, times.count - 1]
+        var seen = Set<Int>()
+        var bytes: [Int] = []
+        for i in picks where seen.insert(i).inserted {
+            let (image, _) = try await g.image(at: CMTime(seconds: times[i], preferredTimescale: 600))
+            bytes.append(encodedSize(image))
+        }
+        var est = GIFPlanner.estimateBytes(sampleBytes: bytes, totalFrames: times.count)
+        if options.useGifski { est = Int(Double(est) * 0.6) } // gifski 有帧间优化，通常更小，仅作粗略参考
+        return est
+    }
+
+    private static func encodedSize(_ image: CGImage) -> Int {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else { return 0 }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
+        return data.length
+    }
+
+    /// 导出 GIF。progress 在主线程回调（0...1）；通过 Task 取消。
+    static func export(asset: AVAsset, options: Options, to url: URL,
+                       progress: @escaping @MainActor (Double) -> Void) async throws {
+        let size = try await outputSize(for: asset, maxWidth: options.maxWidth)
+        let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
+        guard !times.isEmpty else { throw RecordingError.failed("选取的时间范围太短") }
+        let g = generator(for: asset, size: size, fps: options.fps)
+
+        if options.useGifski {
+            guard let gifski = gifskiPath else { throw RecordingError.failed("未找到 gifski（请先执行 brew install gifski）") }
+            let dir = Paths.tempDirectory.appendingPathComponent("gif-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            var frames: [String] = []
+            for (i, t) in times.enumerated() {
+                try Task.checkCancellation()
+                let (image, _) = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600))
+                let f = dir.appendingPathComponent(String(format: "f%06d.png", i))
+                guard let dest = CGImageDestinationCreateWithURL(f as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                    throw RecordingError.failed("无法写入临时帧")
+                }
+                CGImageDestinationAddImage(dest, image, nil)
+                guard CGImageDestinationFinalize(dest) else { throw RecordingError.failed("无法写入临时帧") }
+                frames.append(f.path)
+                await progress(Double(i + 1) / Double(times.count) * 0.5)
+            }
+            try await runGifski(gifski, frames: frames, fps: options.fps, width: size.width, output: url)
+            await progress(1)
+            return
+        }
+
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, times.count, nil) else {
+            throw RecordingError.failed("无法创建 GIF 文件：\(url.path)")
+        }
+        CGImageDestinationSetProperties(dest, [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
+        ] as CFDictionary)
+        let delays = GIFPlanner.frameDelays(fps: options.fps, frameCount: times.count)
+        for (i, t) in times.enumerated() {
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: url)
+                throw CancellationError()
+            }
+            let (image, _) = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600))
+            CGImageDestinationAddImage(dest, image, [
+                kCGImagePropertyGIFDictionary: [
+                    kCGImagePropertyGIFDelayTime: delays[i],
+                    kCGImagePropertyGIFUnclampedDelayTime: delays[i],
+                ],
+            ] as CFDictionary)
+            await progress(Double(i + 1) / Double(times.count) * 0.95)
+        }
+        guard CGImageDestinationFinalize(dest) else {
+            try? FileManager.default.removeItem(at: url)
+            throw RecordingError.failed("GIF 编码失败")
+        }
+        await progress(1)
+    }
+
+    private static func runGifski(_ path: String, frames: [String], fps: Int, width: Int, output: URL) async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["--fps", "\(fps)", "--width", "\(width)", "--quiet", "-o", output.path] + frames
+        let errPipe = Pipe()
+        process.standardError = errPipe
+        process.standardOutput = FileHandle.nullDevice
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                process.terminationHandler = { p in
+                    if p.terminationStatus == 0 {
+                        cont.resume()
+                    } else {
+                        let msg = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                        cont.resume(throwing: RecordingError.failed("gifski 执行失败（退出码 \(p.terminationStatus)）：\(msg)"))
+                    }
+                }
+                do {
+                    try process.run()
+                } catch {
+                    cont.resume(throwing: RecordingError.failed("无法运行 gifski：\(error.localizedDescription)"))
+                }
+            }
+        } onCancel: {
+            process.terminate()
+        }
+    }
+}
