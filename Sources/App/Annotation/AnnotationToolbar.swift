@@ -218,17 +218,42 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func openColorPanel() {
         guard let c = controller else { return }
+        showColorPanel(initial: c.displayedStyle.color) { s, color in s.color = color }
+    }
+
+    /// 打开共享颜色面板并把它绑定到 apply。
+    /// 先解除旧绑定再设置初始颜色：设置 panel.color 会立即触发一次 action，
+    /// 否则会把这个颜色写进上一次绑定的属性（例如把背景色写成文字颜色）。
+    private func showColorPanel(initial: RGBAColor, apply: @escaping (inout AnnotationStyle, RGBAColor) -> Void) {
         let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
         panel.showsAlpha = true
-        panel.color = c.displayedStyle.color.nsColor
+        panel.isContinuous = true
+        panel.color = initial.nsColor
         let relay = ColorPanelRelay { [weak self] color in
-            self?.controller?.updateStyle { s in s.color = RGBAColor(nsColor: color) }
+            self?.controller?.updateStyle { s in apply(&s, RGBAColor(nsColor: color)) }
         }
         colorPanelTarget = relay
         panel.setTarget(relay)
         panel.setAction(#selector(ColorPanelRelay.changed(_:)))
         panel.level = .popUpMenu
         panel.orderFrontRegardless()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { detachColorPanel() }
+    }
+
+    /// 工具栏消失时解除颜色面板绑定并关闭面板，避免面板继续改写已结束会话的样式。
+    func detachColorPanel() {
+        guard colorPanelTarget != nil else { return }
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        colorPanelTarget = nil
+        panel.orderOut(nil)
     }
 
     private func addWidthControls(_ style: AnnotationStyle) {
@@ -412,17 +437,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func addColorWell(_ color: RGBAColor, apply: @escaping (inout AnnotationStyle, RGBAColor) -> Void) {
         let sw = ColorSwatch(color: color, selected: false)
-        sw.onClick = { [weak self] in
-            let panel = NSColorPanel.shared
-            panel.showsAlpha = true
-            panel.color = color.nsColor
-            let relay = ColorPanelRelay { c in self?.controller?.updateStyle { s in apply(&s, RGBAColor(nsColor: c)) } }
-            self?.colorPanelTarget = relay
-            panel.setTarget(relay)
-            panel.setAction(#selector(ColorPanelRelay.changed(_:)))
-            panel.level = .popUpMenu
-            panel.orderFrontRegardless()
-        }
+        sw.onClick = { [weak self] in self?.showColorPanel(initial: color, apply: apply) }
         styleRow.addArrangedSubview(sw)
     }
 

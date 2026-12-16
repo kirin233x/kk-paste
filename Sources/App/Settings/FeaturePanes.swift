@@ -46,6 +46,15 @@ struct CapturePane: View {
                 Stepper("截图历史保留：\(model.settings.history.limit) 张", value: model.binding(\.history.limit), in: 1...50)
                 Stepper("贴图历史保留：\(model.settings.history.pinHistoryLimit) 张",
                         value: model.binding(\.history.pinHistoryLimit), in: 0...200)
+                Picker("自动清理", selection: model.binding(\.history.retentionDays)) {
+                    Text("1 天前的").tag(1)
+                    Text("3 天前的").tag(3)
+                    Text("7 天前的").tag(7)
+                    Text("30 天前的").tag(30)
+                    Text("不按时间清理").tag(0)
+                }
+                Text("截图历史和贴图历史超过这个时间会自动删除（启动时及之后每小时检查一次）。保存到你自己目录里的图片和录屏不受影响。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("截图模式键位") {
                 ModeKeymapEditor<OverlayCommand>(overrides: model.binding(\.capture.overlayKeyOverrides),

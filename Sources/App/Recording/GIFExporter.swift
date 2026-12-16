@@ -102,36 +102,38 @@ enum GIFExporter {
             return
         }
 
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, times.count, nil) else {
-            throw RecordingError.failed("无法创建 GIF 文件：\(url.path)")
+        // 每帧单独编码成单帧 GIF（各自的调色板），立即写入文件：内存只占一帧，长录屏也不会涨到几 GB
+        let writer: GIFStreamWriter
+        do {
+            writer = try GIFStreamWriter(url: url)
+        } catch {
+            throw RecordingError.failed("无法创建 GIF 文件：\(url.path)（\(error.localizedDescription)）")
         }
-        // 每帧使用独立调色板（而不是全局共用一张），颜色更准确
-        CGImageDestinationSetProperties(dest, [
-            kCGImagePropertyGIFDictionary: [
-                kCGImagePropertyGIFLoopCount: 0,
-                kCGImagePropertyGIFHasGlobalColorMap: false,
-            ],
-        ] as CFDictionary)
         let delays = GIFPlanner.frameDelays(fps: options.fps, frameCount: times.count)
-        for (i, t) in times.enumerated() {
-            if Task.isCancelled {
-                try? FileManager.default.removeItem(at: url)
-                throw CancellationError()
+        do {
+            for (i, t) in times.enumerated() {
+                try Task.checkCancellation()
+                let (image, _) = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600))
+                let data: Data? = autoreleasepool { Self.singleFrameGIF(image) }
+                guard let data else { throw RecordingError.failed("第 \(i + 1) 帧 GIF 编码失败") }
+                try writer.append(singleFrameGIF: data, delayCentiseconds: Int((delays[i] * 100).rounded()))
+                await progress(Double(i + 1) / Double(times.count) * 0.98)
             }
-            let (image, _) = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600))
-            CGImageDestinationAddImage(dest, image, [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: delays[i],
-                    kCGImagePropertyGIFUnclampedDelayTime: delays[i],
-                ],
-            ] as CFDictionary)
-            await progress(Double(i + 1) / Double(times.count) * 0.95)
-        }
-        guard CGImageDestinationFinalize(dest) else {
+            try writer.finish()
+        } catch {
+            try? writer.finish()
             try? FileManager.default.removeItem(at: url)
-            throw RecordingError.failed("GIF 编码失败")
+            throw error
         }
         await progress(1)
+    }
+
+    /// 把一帧编码成只含这一帧的 GIF 数据（ImageIO 为它单独生成调色板）。
+    private static func singleFrameGIF(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
     private static func runGifski(_ path: String, frames: [String], fps: Int, width: Int, output: URL) async throws {

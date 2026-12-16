@@ -26,6 +26,14 @@ final class RingBufferTests: XCTestCase {
         XCTAssertEqual(b.items, [2])
     }
 
+    func testRemoveAllWhere() {
+        var b = RingBuffer<Int>(capacity: 5)
+        (1...5).forEach { b.push($0) }
+        XCTAssertEqual(b.removeAll { $0 % 2 == 0 }, [4, 2])
+        XCTAssertEqual(b.items, [5, 3, 1])
+        XCTAssertEqual(b.removeAll { $0 > 100 }, [])
+    }
+
     func testSubscriptOutOfRange() {
         let b = RingBuffer<Int>(capacity: 3)
         XCTAssertNil(b[0])
@@ -102,5 +110,38 @@ final class HistoryStoreTests: XCTestCase {
         store.remove(store.entries[0].id)
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertTrue(folders().isEmpty)
+    }
+
+    func testPurgeOlderThanDays() throws {
+        let store = HistoryStore(root: root, limit: 10)
+        let now = Date(timeIntervalSince1970: 1_700_000_000 + 10 * 86_400)
+        // 1 天前、2.9 天前、3.1 天前、9 天前
+        for daysAgo in [1.0, 2.9, 3.1, 9.0] {
+            try store.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(10 * 86_400 - daysAgo * 86_400))
+        }
+        XCTAssertEqual(store.purge(olderThanDays: 3, now: now), 2)
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertEqual(folders().count, 2, "过期记录必须从磁盘删除")
+        XCTAssertEqual(store.purge(olderThanDays: 0, now: now), 0, "0 表示不按时间清理")
+        XCTAssertEqual(store.entries.count, 2)
+    }
+
+    func testRemoveOrphans() throws {
+        let store = HistoryStore(root: root, limit: 3)
+        try store.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(1))
+        let orphan = root.appendingPathComponent("half-written")
+        try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: true)
+        store.removeOrphans()
+        XCTAssertEqual(folders(), [store.entries[0].folder])
+    }
+}
+
+final class RetentionTests: XCTestCase {
+    func testExpiry() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(Retention.isExpired(now.addingTimeInterval(-2 * 86_400), now: now, days: 3))
+        XCTAssertTrue(Retention.isExpired(now.addingTimeInterval(-3 * 86_400 - 1), now: now, days: 3))
+        XCTAssertFalse(Retention.isExpired(.distantPast, now: now, days: 0))
+        XCTAssertNil(Retention.cutoff(now: now, days: -1))
     }
 }

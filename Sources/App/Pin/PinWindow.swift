@@ -62,7 +62,24 @@ final class PinWindow: NSPanel {
         alphaValue = CGFloat(state.opacity)
         ignoresMouseEvents = state.passthrough
         startAnimationIfNeeded()
+        // 贴图被隐藏 / 完全遮挡时暂停 GIF 动画，重新可见时继续，避免后台空转占 CPU
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: self, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isShownOnScreen {
+                    if self.animationTimer == nil { self.startAnimationIfNeeded() }
+                } else {
+                    self.stopAnimation()
+                }
+            }
+        }
     }
+
+    private var occlusionObserver: NSObjectProtocol?
+
+    private var isShownOnScreen: Bool { isVisible && occlusionState.contains(.visible) }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -146,6 +163,8 @@ final class PinWindow: NSPanel {
         animationTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.animationTimer = nil
+                guard self.isShownOnScreen else { return }
                 self.frameIndex = (self.frameIndex + 1) % frames.count
                 self.pinView.needsDisplay = true
                 self.startAnimationIfNeeded()
@@ -224,6 +243,8 @@ final class PinWindow: NSPanel {
     override func close() {
         annotation?.exit()
         stopAnimation()
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        occlusionObserver = nil
         super.close()
     }
 }

@@ -8,6 +8,9 @@ final class HotCornerMonitor {
     private var current: ScreenCorner?
     private var fired = false
     private var timer: Timer?
+    /// 屏幕 frame 缓存：鼠标每移动一次都要判断，避免每次都查询 NSScreen.screens。
+    private var screenFrames: [CGRect] = []
+    private var screenObserver: NSObjectProtocol?
     var settings: AdvancedSettings
     let perform: (AppAction) -> Void
 
@@ -24,6 +27,12 @@ final class HotCornerMonitor {
     }
 
     private func start() {
+        screenFrames = NSScreen.screens.map(\.frame)
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenFrames = NSScreen.screens.map(\.frame) }
+        }
         let handler: (NSEvent) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.mouseMoved() }
         }
@@ -37,10 +46,12 @@ final class HotCornerMonitor {
         monitors.removeAll()
         timer?.invalidate()
         current = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
     }
 
     private func mouseMoved() {
-        let corner = HotCornerDetector.corner(at: NSEvent.mouseLocation, screens: NSScreen.screens.map(\.frame))
+        let corner = HotCornerDetector.corner(at: NSEvent.mouseLocation, screens: screenFrames)
         guard corner != current else { return }
         current = corner
         fired = false

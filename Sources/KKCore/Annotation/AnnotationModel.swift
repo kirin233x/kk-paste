@@ -49,6 +49,9 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
     public var isLineLike: Bool { [.line, .polyline, .arrow, .pen].contains(self) }
     /// 支持矩形 / 椭圆 / 自由形状切换的区域工具。
     public var supportsAreaShape: Bool { [.marker, .mosaic, .blur, .eraser].contains(self) }
+    /// 叠加在已有内容上使用的工具：在已有标注上按下时新建，而不是去拖动那个标注。
+    /// 橡皮擦、马赛克、模糊、荧光笔、画笔本来就是要盖在别的东西上画的。
+    public var drawsOverExisting: Bool { [.pen, .marker, .mosaic, .blur, .eraser].contains(self) }
 }
 
 public enum DashStyle: String, Codable, CaseIterable, Identifiable {

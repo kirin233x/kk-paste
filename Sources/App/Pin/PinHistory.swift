@@ -19,13 +19,28 @@ final class PinHistory {
     private var buffer: RingBuffer<Meta>
 
     init(limit: Int) {
+        self.limit = limit
         buffer = RingBuffer(capacity: limit)
         load()
     }
 
     var entries: [Meta] { buffer.items }
 
-    func setLimit(_ n: Int) { delete(buffer.setCapacity(n)) }
+    /// 0 表示不记录贴图历史。
+    private var limit: Int
+
+    func setLimit(_ n: Int) {
+        limit = n
+        if n <= 0 { clear() } else { delete(buffer.setCapacity(n)) }
+    }
+
+    /// 删除超过保留天数的记录，返回删除条数。
+    @discardableResult
+    func purge(olderThanDays days: Int, now: Date = Date()) -> Int {
+        let removed = buffer.removeAll { Retention.isExpired($0.date, now: now, days: days) }
+        delete(removed)
+        return removed.count
+    }
 
     private func dir(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
 
@@ -43,6 +58,7 @@ final class PinHistory {
     }
 
     func record(_ pin: PinWindow) {
+        guard limit > 0 else { return }
         var meta = Meta(id: UUID(), date: Date(), frame: pin.frame, state: pin.state, isGIF: false,
                         pointSize: pin.contentPointSize, color: nil, colorFormat: nil)
         meta.state.passthrough = false

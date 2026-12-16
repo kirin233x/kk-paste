@@ -43,6 +43,11 @@ final class AnnotationRenderer {
 
     /// 在 ctx（像素坐标、y 向下）中绘制整个文档。
     func draw(_ doc: AnnotationDocument, in ctx: CGContext, skip: Set<UUID> = []) {
+        // 删除 / 撤销掉的马赛克、模糊不再占着缓存的图像（留一点余量给正在拖动创建的那个）
+        if effectCache.count > doc.items.count + 2 {
+            let alive = Set(doc.items.map(\.id))
+            effectCache = effectCache.filter { alive.contains($0.key) }
+        }
         for a in doc.items where !skip.contains(a.id) {
             draw(a, in: ctx)
         }

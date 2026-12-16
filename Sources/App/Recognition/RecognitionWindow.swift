@@ -29,11 +29,26 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = kind == .text ? "文字识别结果" : "条码识别结果"
         window.isReleasedWhenClosed = false
-        window.center()
+        window.contentMinSize = NSSize(width: 360, height: 260)
         super.init(window: window)
         window.delegate = self
         build(kind: kind, image: image)
         setText(content, kind: kind)
+        placeOnMouseScreen(window)
+    }
+
+    /// 放在鼠标所在屏幕的中央，尺寸不超过该屏可用区域（避免横跨两块屏幕）。
+    private func placeOnMouseScreen(_ window: NSWindow) {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else {
+            window.center()
+            return
+        }
+        let visible = screen.visibleFrame
+        let size = NSSize(width: min(560, visible.width - 80), height: min(460, visible.height - 80))
+        window.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                               width: size.width, height: size.height), display: false)
+        window.contentMaxSize = NSSize(width: visible.width, height: visible.height)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -48,17 +63,27 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
         textView.font = .systemFont(ofSize: 14)
         textView.isAutomaticLinkDetectionEnabled = false
         textView.autoresizingMask = [.width]
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainerInset = NSSize(width: 6, height: 6)
         scroll.documentView = textView
 
         var views: [NSView] = []
+        var preview: NSImageView?
         if let image {
-            let iv = NSImageView(image: NSImage(cgImage: image, size: .zero))
+            // 预览图只缩小显示，不能用图片的像素宽度撑大窗口（宽截图会让窗口横跨两块屏幕）
+            let iv = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2)))
             iv.imageScaling = .scaleProportionallyDown
+            iv.imageAlignment = .alignCenter
             iv.translatesAutoresizingMaskIntoConstraints = false
-            iv.heightAnchor.constraint(lessThanOrEqualToConstant: 120).isActive = true
+            iv.heightAnchor.constraint(equalToConstant: min(120, max(40, CGFloat(image.height) / 2))).isActive = true
             iv.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+            iv.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            iv.setContentHuggingPriority(.defaultLow, for: .horizontal)
             views.append(iv)
+            preview = iv
         }
         views.append(scroll)
 
@@ -89,8 +114,9 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
             row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120),
         ])
+        preview?.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
     }
 
     private func setText(_ text: String, kind: Kind) {

@@ -184,8 +184,11 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     private var handleRadius: CGFloat { 8 * (host?.pixelsPerPoint ?? 1) }
 
     /// 该点是否落在某个标注或选中标注的控制点上（用于光标和截图选区锁定）。
+    /// 在 p 按下时是否会抓起已有标注（手柄或标注本体），用于光标与事件分派。
     func hitsAnnotation(at p: CGPoint) -> Bool {
-        handleHit(at: p) != nil || topmost(at: p) != nil
+        if handleHit(at: p) != nil { return true }
+        if let tool, tool.drawsOverExisting { return false }
+        return topmost(at: p) != nil
     }
 
     private func topmost(at p: CGPoint) -> Annotation? {
@@ -246,8 +249,10 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             return
         }
 
-        let hit = topmost(at: p)
-        // 点中已有标注时总是选中 / 移动它（即使当前选着绘图工具），在空白处才创建新标注
+        // 点中已有标注时选中 / 移动它（即使当前选着形状工具），在空白处才创建新标注。
+        // 橡皮擦、马赛克等叠加类工具例外：它们就是要在已有标注上画，按下时总是新建（⌘ 仍可选中）。
+        let drawsOver = tool?.drawsOverExisting == true && !cmd
+        let hit = drawsOver ? nil : topmost(at: p)
         let selecting = hit != nil || tool == nil || tool == .select || cmd
         if let hit, selecting {
             if event.clickCount == 2, hit.tool == .text {
@@ -649,6 +654,7 @@ final class AnnotationTextView: NSTextView {
 
     private func configure() {
         isRichText = false
+        usesFontPanel = false
         drawsBackground = true
         isHorizontallyResizable = true
         isVerticallyResizable = true
@@ -664,6 +670,12 @@ final class AnnotationTextView: NSTextView {
         layer?.borderColor = ChromeView.accent.cgColor
         layer?.borderWidth = 1
     }
+
+    // 颜色面板会把 changeColor: 发给第一响应者。编辑文字时第一响应者就是这里，
+    // 若不拦截，调整背景色 / 描边色时文字本身也会被改成同一颜色。
+    // 文字颜色只由标注样式决定（applyEditorStyle），所以这里直接忽略。
+    override func changeColor(_ sender: Any?) {}
+    override func changeAttributes(_ sender: Any?) {}
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {

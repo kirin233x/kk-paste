@@ -5,6 +5,8 @@ public struct HistorySettings: Codable, Equatable {
     public var limit: Int = 3
     /// 贴图历史保留数量。
     public var pinHistoryLimit: Int = 20
+    /// 截图历史与贴图历史的保留天数，过期自动删除（0 = 不按时间清理）。
+    public var retentionDays: Int = 3
 
     public init() {}
 
@@ -12,10 +14,11 @@ public struct HistorySettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = HistorySettings()
         limit = min(50, max(1, c.value(.limit, default: d.limit)))
-        pinHistoryLimit = min(100, max(1, c.value(.pinHistoryLimit, default: d.pinHistoryLimit)))
+        pinHistoryLimit = min(200, max(0, c.value(.pinHistoryLimit, default: d.pinHistoryLimit)))
+        retentionDays = min(365, max(0, c.value(.retentionDays, default: d.retentionDays)))
     }
 
-    private enum CodingKeys: String, CodingKey { case limit, pinHistoryLimit }
+    private enum CodingKeys: String, CodingKey { case limit, pinHistoryLimit, retentionDays }
 }
 
 public enum ImageFormat: String, Codable, CaseIterable, Identifiable {

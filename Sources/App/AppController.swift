@@ -16,6 +16,7 @@ final class AppController {
     private var ipcServer: IPCServer?
     private lazy var cliHandler = CLICommandHandler(app: self)
     private var hotCorners: HotCornerMonitor?
+    private var housekeeping: Housekeeping?
     /// 前台应用在忽略列表中时暂停全局快捷键。
     private var hotkeysIgnoredForApp = false
 
@@ -35,6 +36,8 @@ final class AppController {
         configureRecording()
         registerActions()
         startIPC()
+        housekeeping = Housekeeping(settings: settings, history: history, pinHistory: pins.history)
+        housekeeping?.start()
         hotCorners = HotCornerMonitor(settings: settings.settings.advanced) { [weak self] action in
             self?.router.perform(action)
         }
@@ -68,6 +71,7 @@ final class AppController {
 
     func stop() {
         hotkeyCenter?.unregisterAll()
+        housekeeping?.stop()
         stopIPC()
     }
 
@@ -434,6 +438,7 @@ final class AppController {
         }
         if old.history.limit != new.history.limit { history.setLimit(new.history.limit) }
         if old.history.pinHistoryLimit != new.history.pinHistoryLimit { pins.history.setLimit(new.history.pinHistoryLimit) }
+        if old.history.retentionDays != new.history.retentionDays { housekeeping?.run() }
         if old.pin.joinAllSpaces != new.pin.joinAllSpaces {
             pins.pins.forEach { $0.applyCollectionBehavior(joinAllSpaces: new.pin.joinAllSpaces) }
         }

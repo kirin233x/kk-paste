@@ -37,6 +37,15 @@ public struct RingBuffer<Element> {
         return items.remove(at: index)
     }
 
+    /// 移除满足条件的元素，返回被移除的元素。
+    @discardableResult
+    public mutating func removeAll(where shouldRemove: (Element) -> Bool) -> [Element] {
+        let removed = items.filter(shouldRemove)
+        guard !removed.isEmpty else { return [] }
+        items.removeAll(where: shouldRemove)
+        return removed
+    }
+
     private mutating func trim() -> [Element] {
         guard items.count > capacity else { return [] }
         let evicted = Array(items[capacity...])
@@ -46,6 +55,20 @@ public struct RingBuffer<Element> {
 
     public var count: Int { items.count }
     public subscript(i: Int) -> Element? { items.indices.contains(i) ? items[i] : nil }
+}
+
+/// 按天数的保留策略。days <= 0 表示不按时间清理。
+public enum Retention {
+    /// 早于此时刻的记录视为过期；不按时间清理时返回 nil。
+    public static func cutoff(now: Date, days: Int) -> Date? {
+        guard days > 0 else { return nil }
+        return now.addingTimeInterval(-Double(days) * 86_400)
+    }
+
+    public static func isExpired(_ date: Date, now: Date, days: Int) -> Bool {
+        guard let c = cutoff(now: now, days: days) else { return false }
+        return date < c
+    }
 }
 
 /// 一条截图历史的元数据。
@@ -150,6 +173,23 @@ public final class HistoryStore {
 
     public func setLimit(_ n: Int) {
         delete(buffer.setCapacity(n))
+    }
+
+    /// 删除超过保留天数的记录（含磁盘文件），返回删除条数。
+    @discardableResult
+    public func purge(olderThanDays days: Int, now: Date = Date()) -> Int {
+        let removed = buffer.removeAll { Retention.isExpired($0.date, now: now, days: days) }
+        delete(removed)
+        return removed.count
+    }
+
+    /// 历史目录中不属于任何记录的文件夹（写入中断、损坏的残留），一并删除。
+    public func removeOrphans() {
+        let known = Set(buffer.items.map(\.folder))
+        for dir in (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        where !known.contains(dir.lastPathComponent) {
+            try? fileManager.removeItem(at: dir)
+        }
     }
 
     public func remove(_ id: UUID) {
