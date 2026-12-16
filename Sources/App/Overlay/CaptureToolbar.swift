@@ -56,10 +56,10 @@ class CaptureToolbar: NSView {
         let bar = CaptureToolbar(frame: .zero)
         let proxy = ToolbarActionProxy(session: target)
         bar.proxy = proxy
-        bar.stack.addArrangedSubview(button(symbol: "pin", tip: "贴到屏幕（F3）", target: proxy, action: #selector(ToolbarActionProxy.pin)))
-        bar.stack.addArrangedSubview(button(symbol: "square.and.arrow.down", tip: "保存（⌘S）", target: proxy, action: #selector(ToolbarActionProxy.save)))
-        bar.stack.addArrangedSubview(button(symbol: "xmark", tip: "取消（Esc）", target: proxy, action: #selector(ToolbarActionProxy.cancel)))
-        bar.stack.addArrangedSubview(button(symbol: "checkmark", tip: "复制（Space / Enter）", target: proxy, action: #selector(ToolbarActionProxy.copy)))
+        bar.stack.addArrangedSubview(button(symbol: "pin", tip: "贴到屏幕（F3）", target: proxy, action: #selector(ToolbarActionProxy.doPin)))
+        bar.stack.addArrangedSubview(button(symbol: "square.and.arrow.down", tip: "保存（⌘S）", target: proxy, action: #selector(ToolbarActionProxy.doSave)))
+        bar.stack.addArrangedSubview(button(symbol: "xmark", tip: "取消（Esc）", target: proxy, action: #selector(ToolbarActionProxy.doCancel)))
+        bar.stack.addArrangedSubview(button(symbol: "checkmark", tip: "复制（Space / Enter）", target: proxy, action: #selector(ToolbarActionProxy.doCopy)))
         bar.layoutSubtreeIfNeeded()
         return bar
     }
@@ -71,8 +71,8 @@ class CaptureToolbar: NSView {
 final class ToolbarActionProxy: NSObject {
     weak var session: CaptureSession?
     init(session: CaptureSession) { self.session = session }
-    @objc func copy() { session?.perform(.copy) }
-    @objc func save() { session?.perform(.save) }
-    @objc func pin() { session?.perform(.pin) }
-    @objc func cancel() { session?.cancel() }
+    @objc func doCopy() { session?.perform(.copy) }
+    @objc func doSave() { session?.perform(.save) }
+    @objc func doPin() { session?.perform(.pin) }
+    @objc func doCancel() { session?.cancel() }
 }
