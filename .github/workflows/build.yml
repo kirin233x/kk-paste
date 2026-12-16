@@ -1,0 +1,39 @@
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build and test
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project kkpaste.xcodeproj -scheme kkpaste -configuration Debug \
+            -destination 'platform=macOS' test 2>&1 | tee build.log
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:|warning: .*concurrency|FAILED|failed" build.log | head -100 || true
+      - name: Build release app
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project kkpaste.xcodeproj -scheme kkpaste -configuration Release \
+            -destination 'platform=macOS' -derivedDataPath build/dd build 2>&1 | tail -20
+          mkdir -p dist
+          ditto -c -k --keepParent build/dd/Build/Products/Release/kkpaste.app dist/kkpaste.zip
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: kkpaste-app
+          path: dist/kkpaste.zip
+          retention-days: 30

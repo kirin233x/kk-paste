@@ -1,0 +1,58 @@
+name: kkpaste
+options:
+  bundleIdPrefix: com.kk
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # 个人使用：ad-hoc 签名，不需要 Team ID。
+    # 代价：每次重新编译后，屏幕录制 / 辅助功能权限需要重新授权（见 README）。
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_APP_SANDBOX: NO
+targets:
+  KKCore:
+    type: framework
+    platform: macOS
+    sources: [Sources/KKCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.KKCore
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+  kkpaste:
+    type: application
+    platform: macOS
+    sources: [Sources/App]
+    dependencies:
+      - target: KKCore
+    settings:
+      base:
+        PRODUCT_NAME: kkpaste
+        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin
+        INFOPLIST_FILE: Resources/Info.plist
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+  KKCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/KKCoreTests]
+    dependencies:
+      - target: KKCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.KKCoreTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  kkpaste:
+    build:
+      targets:
+        kkpaste: all
+        KKCoreTests: [test]
+    test:
+      targets: [KKCoreTests]
