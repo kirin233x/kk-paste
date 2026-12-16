@@ -44,6 +44,10 @@ jobs:
           set -o pipefail
           xcodebuild -project kkpaste.xcodeproj -scheme kkpaste -configuration Release \
             -destination 'platform=macOS' -derivedDataPath build/dd build 2>&1 | tail -20
+          APP=build/dd/Build/Products/Release/kkpaste.app
+          if [ ! -x "$APP/Contents/MacOS/kkpaste-cli" ]; then echo "::error::kkpaste-cli 没有嵌入 App"; exit 1; fi
+          "$APP/Contents/MacOS/kkpaste-cli" help > /dev/null || { echo "::error::kkpaste-cli 无法运行"; exit 1; }
+          codesign --verify --deep --strict "$APP" || { echo "::error::App 签名校验失败"; exit 1; }
           mkdir -p dist
           ditto -c -k --keepParent build/dd/Build/Products/Release/kkpaste.app dist/kkpaste.zip
       - name: Upload app
