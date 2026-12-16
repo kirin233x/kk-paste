@@ -60,7 +60,7 @@ final class AnnotationGeometryTests: XCTestCase {
         let b = AnnotationGeometry.drag(.corner(2), of: a, to: CGPoint(x: 150, y: 80))
         XCTAssertEqual(b.twoPointRect, CGRect(x: 0, y: 0, width: 150, height: 80))
         let c = AnnotationGeometry.drag(.corner(2), of: a, to: CGPoint(x: 150, y: 80), fromCenter: true)
-        XCTAssertEqual(c.twoPointRect, CGRect(x: -50, y: -55, width: 200, height: 160))
+        XCTAssertEqual(c.twoPointRect, CGRect(x: -50, y: -30, width: 200, height: 110))
         // 把旋转控制点拖到正右方 = 顺时针 90°
         let r = AnnotationGeometry.drag(.rotation, of: a, to: CGPoint(x: 500, y: 25))
         XCTAssertEqual(r.rotation, .pi / 2, accuracy: 0.0001)
