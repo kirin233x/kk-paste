@@ -6,7 +6,7 @@ import KKCore
 final class PinManager {
     static let defaultGroup = "默认"
 
-    private let settingsModel: SettingsModel
+    let settingsModel: SettingsModel
     private let output: OutputController
     private(set) var pins: [PinWindow] = []
     private(set) var groups: [String] = [PinManager.defaultGroup]

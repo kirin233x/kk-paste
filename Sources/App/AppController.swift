@@ -110,6 +110,20 @@ final class AppController {
             } else if purpose == .ocr {
                 DispatchQueue.main.async { [weak session] in session?.showHint("选择区域后按回车识别文字") }
             }
+            // 自定义命令的截图模式快捷键
+            let commands = self.settings.settings.output.customCommands.filter { $0.hotkey != nil }
+            if !commands.isEmpty {
+                let previous = session.extraKeyHandler
+                session.extraKeyHandler = { [weak self, weak session] event in
+                    if previous?(event) == true { return true }
+                    let combo = KeyCombo(event: event)
+                    guard let self, let session, let cmd = commands.first(where: { $0.hotkey == combo }) else { return false }
+                    guard let result = session.makeResult() else { NSSound.beep(); return true }
+                    session.cancel()
+                    self.output.run(cmd, image: result.image)
+                    return true
+                }
+            }
             session.commandHandler = { [weak session] command, isRepeat in
                 if annotation.handle(command) { return true }
                 if purpose == .record, command == .confirm || command == .copy {
@@ -312,6 +326,12 @@ final class AppController {
         r.register(.recordPauseResume) { [weak self] in
             guard let self else { return }
             if self.recording.isRecording { self.recording.togglePause() } else { Toast.show("当前没有正在进行的录制") }
+        }
+        r.register(.toggleHotCorners) { [weak self] in
+            guard let self else { return }
+            self.settings.update { $0.advanced.hotCornersEnabled.toggle() }
+            let on = self.settings.settings.advanced.hotCornersEnabled
+            Toast.show(on ? (self.settings.settings.advanced.hotCorners.isEmpty ? "触发角已启用（尚未设置任何角落，请在设置 → 高级中设置）" : "触发角已启用") : "触发角已关闭")
         }
         r.register(.convertVideoToGIF) { [weak self] in self?.convertVideoToGIF() }
         r.register(.captureAndOCR) { [weak self] in self?.capture.start(.interactive, purpose: .ocr) }

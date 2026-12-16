@@ -31,6 +31,17 @@ struct PinMenuBuilder {
         if let ocr = manager.ocr {
             m.add("识别文字（OCR）") { if let img = pin.renderedImage() { ocr(img) } }
         }
+        m.add("识别二维码 / 条码") { if let img = pin.renderedImage() { RecognitionRunner.barcodes(img) } }
+        let commands = manager.settingsModel.settings.output.customCommands
+        if !commands.isEmpty {
+            m.submenu("自定义命令") { sub in
+                for c in commands {
+                    sub.add(c.name.isEmpty ? c.command : c.name) {
+                        if let img = pin.renderedImage() { output.run(c, image: img) }
+                    }
+                }
+            }
+        }
         m.addItem(.separator())
 
         m.add("标注", key: " ") { manager.perform(.annotate, on: pin) }
