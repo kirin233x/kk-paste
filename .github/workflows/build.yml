@@ -20,9 +20,14 @@ jobs:
           set -o pipefail
           xcodebuild -project kkpaste.xcodeproj -scheme kkpaste -configuration Debug \
             -destination 'platform=macOS' test 2>&1 | tee build.log
-      - name: Show errors
+      - name: Report errors as annotations
         if: failure()
-        run: grep -E "error:|warning: .*concurrency|FAILED|failed" build.log | head -100 || true
+        shell: bash
+        run: |
+          grep -E "(error|fatal error): |Test Case .* failed|XCTAssert" build.log | sort -u | head -60 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+          tail -40 build.log
       - name: Build release app
         shell: bash
         run: |
