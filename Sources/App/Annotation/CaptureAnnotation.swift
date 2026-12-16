@@ -39,10 +39,21 @@ final class CaptureAnnotation: AnnotationHost {
             self?.mouseCaptured = false
             self?.controller.reset()
         }
-        session.cursorOverride = { [weak self] _, display in
+        session.cursorOverride = { [weak self] p, display in
             guard let self, let s = self.session, s.phase == .selected, display == s.activeDisplay,
-                  let tool = self.controller.tool, tool != .select else { return nil }
-            return tool == .text ? .iBeam : .crosshair
+                  let rect = s.editor?.rect else { return nil }
+            let scale = s.displays[display].info.scale
+            let px = CGPoint(x: p.x * scale, y: p.y * scale)
+            let locked = (self.controller.tool != nil && self.controller.tool != .select) || !self.controller.isEmpty
+            // 选区边框 / 角上：交给截图界面显示缩放光标
+            if let edge = SelectionEditor.hitTest(rect: rect, point: px, tolerance: 5 * scale), edge != .move,
+               !self.controller.hitsAnnotation(at: px) {
+                return nil
+            }
+            guard rect.contains(px) else { return locked ? .arrow : nil }
+            if self.controller.hitsAnnotation(at: px) { return .openHand }
+            if let tool = self.controller.tool, tool != .select { return tool == .text ? .iBeam : .crosshair }
+            return locked ? .arrow : nil
         }
         session.toolbarFactory = { [weak self] in
             guard let self else { return CaptureToolbar(frame: .zero) }
@@ -118,15 +129,35 @@ final class CaptureAnnotation: AnnotationHost {
             return false
         case .down:
             let toolActive = controller.tool != nil && controller.tool != .select
-            let inside = rect.insetBy(dx: -4, dy: -4).contains(px)
-            if controller.isEditingText || (inside && controller.wantsMouse(at: px)) {
-                // 双击选区空白处（没有工具时）仍然是确认复制
+            let scale = pixelsPerPoint
+            let inside = rect.insetBy(dx: -4 * scale, dy: -4 * scale).contains(px)
+            if controller.isEditingText || (inside && controller.hitsAnnotation(at: px)) {
                 mouseCaptured = true
                 controller.mouseDown(px, event: event)
                 return true
             }
-            if toolActive && !inside {
-                // 工具激活时，选区外的点击不改变选区
+            // 已经画过标注或选着工具时，截图选区被锁定：选区内部的拖动只作用于标注，
+            // 选区本身只能通过边框和角上的控制点调整大小，不会再被误拖走
+            let locked = toolActive || !controller.isEmpty
+            if locked {
+                let edge = SelectionEditor.hitTest(rect: rect, point: px, tolerance: 5 * scale)
+                if let edge, edge != .move {
+                    return false
+                }
+                if inside {
+                    if event.clickCount == 2 && !toolActive {
+                        return false   // 双击选区空白处仍然是确认复制
+                    }
+                    mouseCaptured = true
+                    controller.mouseDown(px, event: event)
+                    return true
+                }
+                // 选区外的点击不改变选区
+                return true
+            }
+            if inside && controller.wantsMouse(at: px) {
+                mouseCaptured = true
+                controller.mouseDown(px, event: event)
                 return true
             }
             return false

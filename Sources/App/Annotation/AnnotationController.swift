@@ -179,8 +179,14 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
 
     // MARK: 命中
 
-    private var tolerance: CGFloat { 4 * (host?.pixelsPerPoint ?? 1) }
-    private var handleRadius: CGFloat { 6 * (host?.pixelsPerPoint ?? 1) }
+    // 命中容差（屏幕 point 换算成像素）：放宽一些，细线条也容易抓住
+    private var tolerance: CGFloat { 7 * (host?.pixelsPerPoint ?? 1) }
+    private var handleRadius: CGFloat { 8 * (host?.pixelsPerPoint ?? 1) }
+
+    /// 该点是否落在某个标注或选中标注的控制点上（用于光标和截图选区锁定）。
+    func hitsAnnotation(at p: CGPoint) -> Bool {
+        handleHit(at: p) != nil || topmost(at: p) != nil
+    }
 
     private func topmost(at p: CGPoint) -> Annotation? {
         doc.items.last { AnnotationGeometry.hitTest($0, point: p, tolerance: tolerance, textSize: AnnotationRenderer.sizeHint($0)) }
@@ -241,7 +247,8 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         }
 
         let hit = topmost(at: p)
-        let selecting = tool == nil || tool == .select || cmd || (hit.map { selection.contains($0.id) } ?? false)
+        // 点中已有标注时总是选中 / 移动它（即使当前选着绘图工具），在空白处才创建新标注
+        let selecting = hit != nil || tool == nil || tool == .select || cmd
         if let hit, selecting {
             if event.clickCount == 2, hit.tool == .text {
                 beginEditing(existing: hit)
