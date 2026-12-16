@@ -118,6 +118,7 @@ final class AnnotationToolbar: CaptureToolbar {
         let style = c.displayedStyle
         // 只在“结构”变化时重建样式行；滑块拖动产生的数值变化不重建，否则正在拖动的滑块会被移除
         let sig = Self.structuralSignature(tool: target, style: style, paletteCount: settings.settings.annotation.palette.count)
+            + "|" + c.selection.map(\.uuidString).sorted().joined(separator: ",")
         guard sig != styleSignature else {
             updatePresetDots(style)
             return

@@ -59,6 +59,24 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         doc.nextCounter = settings.settings.annotation.counterStart
     }
 
+    /// 清空全部标注与编辑状态（截图界面右键重新选区时）。
+    func reset() {
+        textView?.removeFromSuperview()
+        textView = nil
+        editingID = nil
+        drag = nil
+        dragStartDoc = nil
+        polyline = nil
+        selection.removeAll()
+        let next = settingsModel.settings.annotation.counterStart
+        doc = AnnotationDocument()
+        doc.nextCounter = next
+        undo.clear()
+        tool = nil
+        onStateChange?()
+        host?.annotationsDidChange()
+    }
+
     // MARK: 样式
 
     func style(for tool: AnnotationTool) -> AnnotationStyle {

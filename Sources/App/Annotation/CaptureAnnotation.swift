@@ -35,6 +35,10 @@ final class CaptureAnnotation: AnnotationHost {
             self.canvas?.needsDisplay = true
         }
         session.chromeDidRefresh = { [weak self] index in self?.sync(index) }
+        session.onSelectionCleared = { [weak self] in
+            self?.mouseCaptured = false
+            self?.controller.reset()
+        }
         session.cursorOverride = { [weak self] _, display in
             guard let self, let s = self.session, s.phase == .selected, display == s.activeDisplay,
                   let tool = self.controller.tool, tool != .select else { return nil }

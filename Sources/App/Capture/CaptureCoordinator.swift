@@ -96,6 +96,7 @@ final class CaptureCoordinator {
                 Log.app.info("截图耗时：抓屏 \(Int((t1 - t0) * 1000))ms，显示 overlay \(Int((t2 - t1) * 1000))ms，合计 \(Int((t2 - t0) * 1000))ms")
             } catch {
                 Log.app.error("截屏失败：\(error.localizedDescription, privacy: .public)")
+                endHookOnFailure()
                 Alerts.show(title: "截屏失败", message: error.localizedDescription)
             }
         }
@@ -122,6 +123,7 @@ final class CaptureCoordinator {
                     }
                     present(displays: [displays[i]], initial: (0, CGRect(origin: .zero, size: displays[i].info.pixelSize)))
                 } catch {
+                    endHookOnFailure()
                     Alerts.show(title: "透明白板启动失败", message: error.localizedDescription)
                 }
             }
@@ -137,6 +139,12 @@ final class CaptureCoordinator {
             present(displays: [FrozenDisplay(info: info, screen: screen, image: image)],
                     initial: (0, CGRect(origin: .zero, size: info.pixelSize)))
         }
+    }
+
+    private func endHookOnFailure() {
+        let hook = onSessionEnd
+        onSessionEnd = nil
+        hook?(.cancel, nil)
     }
 
     private func present(displays: [FrozenDisplay], initial: (display: Int, pixelRect: CGRect)?) {

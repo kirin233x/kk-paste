@@ -158,7 +158,11 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         refreshAll()
     }
 
+    /// 选区被清除（右键重新选择）时通知标注层。
+    var onSelectionCleared: (() -> Void)?
+
     private func clearSelection() {
+        onSelectionCleared?()
         editor = nil
         activeDisplay = nil
         phase = .choosing
@@ -202,8 +206,9 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
 
     func mouseDown(_ p: CGPoint, display: Int, event: NSEvent) {
         shiftTapCandidate = false
-        if mouseInterceptor?(.down, p, display, event) == true { return }
+        // 先记录光标位置：拦截器（取色、标注）可能依赖它
         cursor = (display, p)
+        if mouseInterceptor?(.down, p, display, event) == true { return }
         let grid = pixelGrid(p, display: display)
         switch phase {
         case .choosing:

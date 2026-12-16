@@ -116,7 +116,6 @@ final class PinAnnotation: AnnotationHost {
         if controller.keyDown(event) { return true }
         let combo = KeyCombo(event: event)
         if combo == KeyCombo(keyCode: KeyCodes.space) || combo == KeyCombo(keyCode: KeyCodes.escape) {
-            if combo.keyCode == KeyCodes.escape, controller.performUndo() { return true }
             exit()
             return true
         }
