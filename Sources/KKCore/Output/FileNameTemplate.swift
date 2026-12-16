@@ -38,7 +38,7 @@ public struct FileNameTemplate: Equatable {
     public func render(_ ctx: Context) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = ctx.timeZone
-        let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: ctx.date)
+        let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: ctx.date)
         func pad(_ v: Int?, _ n: Int) -> String {
             let s = String(v ?? 0)
             return s.count >= n ? s : String(repeating: "0", count: n - s.count) + s
@@ -58,7 +58,9 @@ public struct FileNameTemplate: Equatable {
                 case "HH": value = pad(c.hour, 2)
                 case "mm": value = pad(c.minute, 2)
                 case "ss": value = pad(c.second, 2)
-                case "SSS": value = pad((c.nanosecond ?? 0) / 1_000_000, 3)
+                case "SSS":
+                    let ms = Int64((ctx.date.timeIntervalSince1970 * 1000).rounded())
+                    value = pad(Int(((ms % 1000) + 1000) % 1000), 3)
                 case "app": value = ctx.appName.isEmpty ? "Unknown" : ctx.appName
                 case "w": value = String(ctx.width)
                 case "h": value = String(ctx.height)
