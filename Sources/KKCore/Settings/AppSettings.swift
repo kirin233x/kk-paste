@@ -81,6 +81,7 @@ public struct AppSettings: Codable, Equatable {
     public var history = HistorySettings()
     public var output = OutputSettings()
     public var pin = PinSettings()
+    public var annotation = AnnotationSettings()
 
     public init(schemaVersion: Int = AppSettings.currentSchemaVersion,
                 theme: Theme = .system,
@@ -93,7 +94,7 @@ public struct AppSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, theme, hotkeys, hasCompletedOnboarding, capture, history, output, pin
+        case schemaVersion, theme, hotkeys, hasCompletedOnboarding, capture, history, output, pin, annotation
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,6 +109,7 @@ public struct AppSettings: Codable, Equatable {
         history = c.value(.history, default: d.history)
         output = c.value(.output, default: d.output)
         pin = c.value(.pin, default: d.pin)
+        annotation = c.value(.annotation, default: d.annotation)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -120,5 +122,6 @@ public struct AppSettings: Codable, Equatable {
         try c.encode(history, forKey: .history)
         try c.encode(output, forKey: .output)
         try c.encode(pin, forKey: .pin)
+        try c.encode(annotation, forKey: .annotation)
     }
 }

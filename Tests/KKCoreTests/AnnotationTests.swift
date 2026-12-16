@@ -116,3 +116,15 @@ final class UndoStackTests: XCTestCase {
         XCTAssertEqual(s.undoStates, [2, 3, 4])
     }
 }
+
+final class PaletteFileTests: XCTestCase {
+    func testRoundTrip() {
+        let colors = [RGBAColor(r: 255, g: 0, b: 0), RGBAColor(r: 0, g: 0, b: 255, a: 128)]
+        let text = PaletteFile.export(colors)
+        XCTAssertEqual(PaletteFile.parse(text), colors)
+    }
+
+    func testIgnoresCommentsAndGarbage() {
+        XCTAssertEqual(PaletteFile.parse("# my colors\n\n#00FF00\nnot a color\n// x\n"), [RGBAColor(r: 0, g: 255, b: 0)])
+    }
+}
