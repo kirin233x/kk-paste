@@ -111,7 +111,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
             panel.allowedContentTypes = [.mpeg4Movie]
             panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + (range.duration < duration ? " 裁剪" : "") + ".mp4"
             panel.directoryURL = url.deletingLastPathComponent()
-            guard let window, await panel.beginSheetModal(for: window) == .OK, let dest = panel.url else { return }
+            guard panel.runModal() == .OK, let dest = panel.url else { return }
             if dest.standardizedFileURL == url.standardizedFileURL {
                 Alerts.show(title: "无法保存", message: "不能覆盖正在预览的源文件，请换一个文件名。")
                 return

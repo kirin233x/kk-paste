@@ -176,3 +176,24 @@ public struct SelectionEditor: Equatable {
         set(r)
     }
 }
+
+/// 比例预设解析："16:9"、"4/3"、"1.5" → 宽 / 高。
+public enum AspectRatioPreset {
+    public static func parse(_ text: String) -> CGFloat? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        for sep in [":", "/", "x", "×"] where t.contains(sep) {
+            let parts = t.components(separatedBy: sep).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.count == 2, let w = parts[0], let h = parts[1], w > 0, h > 0 else { return nil }
+            return CGFloat(w / h)
+        }
+        guard let v = Double(t), v > 0 else { return nil }
+        return CGFloat(v)
+    }
+
+    /// 循环顺序：不锁定 → 各个预设 → 不锁定。
+    public static func next(after current: Int?, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let c = current else { return 0 }
+        return c + 1 < count ? c + 1 : nil
+    }
+}

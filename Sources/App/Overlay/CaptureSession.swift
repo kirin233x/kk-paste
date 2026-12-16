@@ -43,6 +43,11 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     private(set) var phase: Phase = .choosing
     private(set) var activeDisplay: Int?
     private(set) var editor: SelectionEditor?
+    /// 比例锁定：settings.aspectPresets 中的序号，nil 为不锁定。
+    private var aspectIndex: Int?
+    private var aspectLock: CGFloat? {
+        aspectIndex.flatMap { settings.aspectPresets.indices.contains($0) ? AspectRatioPreset.parse(settings.aspectPresets[$0]) : nil }
+    }
     private var cursor: (display: Int, point: CGPoint)?
     private var colorFormat: ColorFormat
     private var shiftTapCandidate = false
@@ -204,7 +209,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         case .choosing:
             let info = displays[display].info
             var ed = SelectionEditor(bounds: CGRect(origin: .zero, size: info.pixelSize))
-            ed.aspectRatio = nil
+            ed.aspectRatio = aspectLock
             editor = ed
             activeDisplay = display
             phase = .creating(anchor: grid, moved: false)
@@ -397,6 +402,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         case .moveUp: editSelection { $0.nudge(.up) }
         case .moveDown: editSelection { $0.nudge(.down) }
         case .copyColor: copyColor()
+        case .cycleAspectRatio: cycleAspectRatio()
         case .confirm, .copy: finish(.copy)
         case .save: finish(.save)
         case .pin: finish(.pin)
@@ -409,6 +415,20 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         case .cycleDetectionMode, .previousHistory, .nextHistory, .refresh, .undo, .redo, .ocr:
             NSSound.beep()
         }
+    }
+
+    private func cycleAspectRatio() {
+        let presets = settings.aspectPresets
+        aspectIndex = AspectRatioPreset.next(after: aspectIndex, count: presets.count)
+        let ratio = aspectLock
+        if var ed = editor {
+            ed.aspectRatio = ratio
+            if phase == .selected, let ratio, let r = ed.rect {
+                ed.setSize(width: r.width, height: (r.width / ratio).rounded())
+            }
+            editor = ed
+        }
+        showHint(ratio == nil ? "比例：不锁定" : "比例锁定：\(presets[aspectIndex!])")
     }
 
     private func editSelection(_ body: (inout SelectionEditor) -> Void) {

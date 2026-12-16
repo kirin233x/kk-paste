@@ -17,6 +17,7 @@ public enum OverlayCommand: String, CaseIterable, Codable, Identifiable {
     case escape
     case refresh
     case ocr
+    case cycleAspectRatio
 
     public var id: String { rawValue }
 
@@ -51,6 +52,7 @@ public enum OverlayCommand: String, CaseIterable, Codable, Identifiable {
         case .escape: return "撤销上一步 / 退出"
         case .refresh: return "刷新截图"
         case .ocr: return "识别文字"
+        case .cycleAspectRatio: return "切换选区比例锁定"
         }
     }
 
@@ -87,6 +89,7 @@ public enum OverlayCommand: String, CaseIterable, Codable, Identifiable {
         case .escape: return [KeyCombo(keyCode: KeyCodes.escape)]
         case .refresh: return [KeyCombo(keyCode: KeyCodes.f5)]
         case .ocr: return [KeyCombo(keyCode: 31, modifiers: .command)]
+        case .cycleAspectRatio: return [KeyCombo(keyCode: 15)]
         }
     }
 }

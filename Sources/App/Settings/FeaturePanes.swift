@@ -290,7 +290,7 @@ struct RecordingPane: View {
             Section("声音") {
                 Toggle("录制系统声音", isOn: model.binding(\.recording.captureSystemAudio))
                 Toggle("录制麦克风", isOn: model.binding(\.recording.captureMicrophone))
-                if #unavailable(macOS 15.0) {
+                if !ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)) {
                     Text("录制麦克风需要 macOS 15 或更高版本").font(.caption).foregroundStyle(.orange)
                 }
             }

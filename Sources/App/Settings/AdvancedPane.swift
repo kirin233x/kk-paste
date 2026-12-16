@@ -42,8 +42,8 @@ struct AdvancedPane: View {
                 }
                 HStack {
                     Menu("从正在运行的应用添加") {
-                        ForEach(runningApps(), id: \.0) { id, name in
-                            Button(name) { add(id) }
+                        ForEach(runningApps()) { app in
+                            Button(app.name) { add(app.id) }
                         }
                     }
                     Button("选择应用…", action: chooseApp)
@@ -101,12 +101,17 @@ struct AdvancedPane: View {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
-    private func runningApps() -> [(String, String)] {
+    private struct RunningApp: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    private func runningApps() -> [RunningApp] {
         NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular }
-            .compactMap { app in app.bundleIdentifier.map { ($0, app.localizedName ?? $0) } }
-            .filter { !model.settings.advanced.ignoredBundleIDs.contains($0.0) && $0.0 != Bundle.main.bundleIdentifier }
-            .sorted { $0.1.localizedCompare($1.1) == .orderedAscending }
+            .compactMap { app in app.bundleIdentifier.map { RunningApp(id: $0, name: app.localizedName ?? $0) } }
+            .filter { !model.settings.advanced.ignoredBundleIDs.contains($0.id) && $0.id != Bundle.main.bundleIdentifier }
+            .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 
     private func add(_ id: String) {

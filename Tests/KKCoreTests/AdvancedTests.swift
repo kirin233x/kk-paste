@@ -82,3 +82,20 @@ final class CLIParserTests: XCTestCase {
         }
     }
 }
+
+final class AspectRatioPresetTests: XCTestCase {
+    func testParse() {
+        XCTAssertEqual(AspectRatioPreset.parse("16:9")!, 16.0 / 9.0, accuracy: 1e-9)
+        XCTAssertEqual(AspectRatioPreset.parse(" 4 / 3 ")!, 4.0 / 3.0, accuracy: 1e-9)
+        XCTAssertEqual(AspectRatioPreset.parse("1.5"), 1.5)
+        XCTAssertNil(AspectRatioPreset.parse("0:1"))
+        XCTAssertNil(AspectRatioPreset.parse("abc"))
+    }
+
+    func testCycle() {
+        XCTAssertEqual(AspectRatioPreset.next(after: nil, count: 2), 0)
+        XCTAssertEqual(AspectRatioPreset.next(after: 0, count: 2), 1)
+        XCTAssertNil(AspectRatioPreset.next(after: 1, count: 2))
+        XCTAssertNil(AspectRatioPreset.next(after: nil, count: 0))
+    }
+}
