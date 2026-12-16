@@ -50,6 +50,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     private var textView: AnnotationTextView?
     private var editingID: UUID?
     private var editingOrigin: CGPoint = .zero
+    private var editorTopLeft: CGPoint = .zero
 
     init(baseImage: CGImage?, settings: SettingsModel) {
         renderer = AnnotationRenderer(baseImage: baseImage)
@@ -80,8 +81,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             body(&s)
             settingsModel.update { $0.annotation.toolStyles[tool.rawValue] = s }
         }
-        if let tv = textView, let id = editingID ?? Optional(UUID()) {
-            _ = id
+        if let tv = textView {
             applyEditorStyle(tv, style: currentEditingStyle)
         }
         onStateChange?()
@@ -143,6 +143,12 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         let ids = selection
         mutate { $0.remove(ids) }
         selection.removeAll()
+        changed()
+    }
+
+    func setNextCounter(_ n: Int) {
+        doc.nextCounter = max(0, n)
+        settingsModel.update { $0.annotation.counterStart = max(0, n) }
         changed()
     }
 
@@ -455,9 +461,9 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         tv.onCommit = { [weak self] in self?.commitText() }
         tv.onCancel = { [weak self] in self?.cancelText() }
         applyEditorStyle(tv, style: style)
-        let vp = host.viewPoint(fromPixel: CGPoint(x: origin.x + AnnotationRenderer.textPadding,
-                                                   y: origin.y + AnnotationRenderer.textPadding))
-        tv.frame.origin = vp
+        editorTopLeft = host.viewPoint(fromPixel: CGPoint(x: origin.x + AnnotationRenderer.textPadding,
+                                                          y: origin.y + AnnotationRenderer.textPadding))
+        tv.frame.origin = editorTopLeft
         host.annotationView.addSubview(tv)
         textView = tv
         resizeEditor()
@@ -486,7 +492,14 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
         lm.ensureLayout(for: tc)
         let used = lm.usedRect(for: tc)
-        tv.setFrameSize(NSSize(width: max(40, ceil(used.width) + 12), height: max(ceil(used.height), (tv.font?.pointSize ?? 14) * 1.3)))
+        let size = NSSize(width: max(40, ceil(used.width) + 12), height: max(ceil(used.height), (tv.font?.pointSize ?? 14) * 1.3))
+        tv.setFrameSize(size)
+        // 非翻转坐标系的宿主（贴图）中，frame 原点在左下，需要保持左上角不动
+        if let superview = tv.superview, !superview.isFlipped {
+            tv.setFrameOrigin(NSPoint(x: editorTopLeft.x, y: editorTopLeft.y - size.height))
+        } else {
+            tv.setFrameOrigin(editorTopLeft)
+        }
     }
 
     func commitText() {

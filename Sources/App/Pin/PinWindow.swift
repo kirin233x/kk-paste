@@ -34,8 +34,13 @@ final class PinWindow: NSPanel {
     var isSelected = false { didSet { pinView.needsDisplay = true } }
     private var animationTimer: Timer?
     private(set) var frameIndex = 0
-    /// 标注（M4），存放在贴图内容坐标（像素）中。
-    var annotationLayerProvider: (() -> NSView?)?
+    enum MouseKind { case down, dragged, up, moved }
+    /// 标注模式下的鼠标拦截（视图坐标）。
+    var mouseInterceptor: ((MouseKind, NSPoint, NSEvent) -> Bool)?
+    /// 在内容绘制之后绘制标注（视图坐标上下文）。
+    var annotationDrawer: ((CGContext) -> Void)?
+    /// 标注（首次进入标注模式时创建）。
+    var annotation: PinAnnotation?
 
     init(content: PinContent, state: PinState, settings: PinSettings) {
         self.content = content
@@ -118,6 +123,7 @@ final class PinWindow: NSPanel {
         let newFrame = PinGeometry.zoom(frame: frame, to: desiredSize, anchor: anchor)
         setFrame(newFrame.integral, display: true)
         pinView.needsDisplay = true
+        if annotation?.isActive == true { annotation?.positionToolbar() }
     }
 
     private func stateDidChange(from old: PinState) {
@@ -216,6 +222,7 @@ final class PinWindow: NSPanel {
     override func cancelOperation(_ sender: Any?) {}
 
     override func close() {
+        annotation?.exit()
         stopAnimation()
         super.close()
     }
@@ -286,6 +293,7 @@ final class PinView: NSView {
             ctx.interpolationQuality = s.zoom >= 2 ? .none : .high
             ctx.draw(image, in: rect)
             ctx.restoreGState()
+            pin.annotationDrawer?(ctx)
         }
         if let crop = cropRect {
             ctx.setFillColor(NSColor.black.withAlphaComponent(0.45).cgColor)
@@ -341,8 +349,22 @@ final class PinView: NSView {
 
     // MARK: 鼠标
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        _ = window_?.mouseInterceptor?(.moved, convert(event.locationInWindow, from: nil), event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard let pin = window_, let manager = pin.manager else { return }
+        if let intercept = pin.mouseInterceptor, intercept(.down, convert(event.locationInWindow, from: nil), event) {
+            pin.makeKey()
+            return
+        }
         if cropMode {
             cropStart = convert(event.locationInWindow, from: nil)
             return
@@ -363,6 +385,7 @@ final class PinView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let intercept = window_?.mouseInterceptor, intercept(.dragged, convert(event.locationInWindow, from: nil), event) { return }
         if cropMode, let start = cropStart {
             let p = convert(event.locationInWindow, from: nil)
             cropRect = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y))
@@ -379,6 +402,7 @@ final class PinView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let intercept = window_?.mouseInterceptor, intercept(.up, convert(event.locationInWindow, from: nil), event) { return }
         if cropMode {
             if let rect = cropRect, rect.width > 4, rect.height > 4 {
                 window_?.manager?.applyCrop(window_!, viewRect: rect)

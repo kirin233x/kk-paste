@@ -133,7 +133,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         guard let index = activeDisplay, let rect = editor?.rect, rect.width >= 1, rect.height >= 1 else { return nil }
         let frozen = displays[index]
         guard let original = frozen.image.cropping(to: rect) else { return nil }
-        var image = original
+        var image = resultRenderer?(index, rect) ?? original
         if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(original, radius: settings.cornerRadius) {
             image = rounded
         }
@@ -173,7 +173,20 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
 
     // MARK: - 鼠标
 
+    enum MouseKind { case down, dragged, up, moved }
+    /// 鼠标拦截（标注层优先处理），返回 true 表示已处理。
+    var mouseInterceptor: ((MouseKind, CGPoint, Int, NSEvent) -> Bool)?
+    /// 输出图渲染（含标注），参数为显示器索引与像素选区。
+    var resultRenderer: ((Int, CGRect) -> CGImage?)?
+    /// 冻结画面被替换（F5 刷新、历史回溯）。
+    var onImageReplaced: ((Int, CGImage) -> Void)?
+
     func mouseMoved(_ p: CGPoint, display: Int, event: NSEvent) {
+        if mouseInterceptor?(.moved, p, display, event) == true {
+            cursor = (display, p)
+            refresh(display)
+            return
+        }
         cursor = (display, p)
         if phase == .choosing {
             updateDetection()
@@ -184,6 +197,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
 
     func mouseDown(_ p: CGPoint, display: Int, event: NSEvent) {
         shiftTapCandidate = false
+        if mouseInterceptor?(.down, p, display, event) == true { return }
         cursor = (display, p)
         let grid = pixelGrid(p, display: display)
         switch phase {
@@ -220,6 +234,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     }
 
     func mouseDragged(_ p: CGPoint, display: Int, event: NSEvent) {
+        if mouseInterceptor?(.dragged, p, display, event) == true { return }
         guard display == activeDisplay || activeDisplay == nil else {
             // 拖出当前屏幕：按当前屏幕坐标继续（会被限制在边界内）
             dragOutside(p, from: display, event: event)
@@ -252,6 +267,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     }
 
     func mouseUp(_ p: CGPoint, display: Int, event: NSEvent) {
+        if mouseInterceptor?(.up, p, display, event) == true { return }
         switch phase {
         case .creating(_, let moved):
             if moved, editor?.hasSelection == true {
@@ -287,7 +303,14 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     /// 滚轮处理（M2 父子元素切换）。
     var scrollHandler: ((NSEvent) -> Void)?
 
+    /// 返回自定义光标（标注工具激活时为十字）。
+    var cursorOverride: ((CGPoint, Int) -> NSCursor?)?
+
     private func updateCursorShape(_ p: CGPoint, display: Int) {
+        if let c = cursorOverride?(p, display) {
+            c.set()
+            return
+        }
         guard phase == .selected, display == activeDisplay, let rect = editor?.rect else {
             if case .adjusting(.move, _, _) = phase { return }
             NSCursor.crosshair.set()
@@ -482,6 +505,8 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     /// 刷新后回调（标注层同步用）。
     var chromeDidRefresh: ((Int) -> Void)?
 
+    func layoutToolbar() { updateToolbar() }
+
     private func updateToolbar() {
         guard phase == .selected, let index = activeDisplay, let rect = editor?.rect else {
             toolbar?.removeFromSuperview()
@@ -519,6 +544,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         guard displays.indices.contains(index) else { return }
         displays[index].image = image
         views[index].setImage(image)
+        onImageReplaced?(index, image)
         refresh(index)
     }
 

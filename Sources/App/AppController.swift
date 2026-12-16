@@ -24,6 +24,7 @@ final class AppController {
     func start() {
         ThemeApplier.apply(settings.settings.theme)
         configureCapture()
+        configurePins()
         registerActions()
 
         hotkeyCenter = HotkeyCenter { [weak self] action in
@@ -61,11 +62,52 @@ final class AppController {
             guard let self else { return [] }
             let features = SessionFeatures(session: session, history: self.history, capturer: self.capture.capturer,
                                            settings: self.settings.settings.capture)
-            session.commandHandler = { command, isRepeat in features.handle(command, isRepeat: isRepeat) }
-            return [features]
+            let annotation = CaptureAnnotation(session: session, settings: self.settings)
+            var outs = AnnotationToolbar.Outputs()
+            outs.copy = { [weak session] in session?.perform(.copy) }
+            outs.save = { [weak session] in session?.perform(.save) }
+            outs.pin = { [weak session] in session?.perform(.pin) }
+            outs.cancel = { [weak session] in session?.cancel() }
+            outs.ocr = { [weak session] in session?.perform(.ocr) }
+            outs.share = { [weak self, weak session] view in
+                guard let self, let result = session?.makeResult() else { NSSound.beep(); return }
+                self.output.share(result.image, from: view)
+            }
+            annotation.outputs = outs
+            annotation.attach()
+            if self.capture.isWhiteboard { annotation.selectTool(.pen) }
+            session.commandHandler = { command, isRepeat in
+                annotation.handle(command) || features.handle(command, isRepeat: isRepeat)
+            }
+            return [features, annotation]
         }
         capture.onResult = { [weak self] action, result in
             self?.handleCaptureResult(action, result)
+        }
+    }
+
+    private func configurePins() {
+        pins.annotate = { [weak self] pin in
+            guard let self else { return }
+            let annotation = pin.annotation ?? PinAnnotation(pin: pin, settings: self.settings)
+            pin.annotation = annotation
+            var outs = AnnotationToolbar.Outputs()
+            outs.copy = { [weak self, weak pin] in
+                guard let self, let img = pin?.renderedImage() else { return }
+                self.output.copy(img, appName: "")
+                Toast.show("已复制")
+            }
+            outs.save = { [weak self, weak pin] in
+                guard let self, let img = pin?.renderedImage() else { return }
+                self.output.saveWithPanel(img, appName: "")
+            }
+            outs.share = { [weak self, weak pin] view in
+                guard let self, let img = pin?.renderedImage() else { return }
+                self.output.share(img, from: view)
+            }
+            outs.cancel = { [weak annotation] in annotation?.exit() }
+            annotation.outputs = outs
+            annotation.toggle()
         }
     }
 
@@ -146,6 +188,12 @@ final class AppController {
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
         r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
 
+        r.register(.whiteboard) { [weak self] in
+            self?.capture.startWhiteboard(transparent: false)
+        }
+        r.register(.transparentWhiteboard) { [weak self] in
+            self?.capture.startWhiteboard(transparent: true)
+        }
         r.register(.pinClipboard) { [weak self] in self?.pins.pinClipboard() }
         r.register(.togglePinsVisibility) { [weak self] in self?.pins.toggleAllVisibility() }
         r.register(.disablePinPassthrough) { [weak self] in self?.pins.disablePassthroughForAll() }

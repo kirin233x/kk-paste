@@ -21,6 +21,8 @@ final class CaptureCoordinator {
     }
 
     var isActive: Bool { session != nil || starting }
+    /// 当前（或即将显示的）会话是否为白板。
+    private(set) var isWhiteboard = false
 
     enum StartMode {
         case interactive
@@ -36,6 +38,7 @@ final class CaptureCoordinator {
         guard !isActive else { return }
         guard Permissions.ensureScreenRecording() else { return }
         starting = true
+        isWhiteboard = false
         previousApp = NSWorkspace.shared.frontmostApplication
         let t0 = CFAbsoluteTimeGetCurrent()
         let captureSettings = settings.settings.capture
@@ -90,6 +93,53 @@ final class CaptureCoordinator {
                 Alerts.show(title: "截屏失败", message: error.localizedDescription)
             }
         }
+    }
+
+    /// 白板：在鼠标所在屏幕铺一张纯白画布（transparent=false），
+    /// 或以冻结的当前屏幕作为底图（transparent=true，即在屏幕上直接涂画），预选整个屏幕。
+    func startWhiteboard(transparent: Bool) {
+        guard !isActive else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        let info = screen.displayInfo
+        if transparent {
+            guard Permissions.ensureScreenRecording() else { return }
+            starting = true
+            previousApp = NSWorkspace.shared.frontmostApplication
+            Task { @MainActor in
+                defer { starting = false }
+                do {
+                    let displays = try await capturer.captureAllDisplays(showsCursor: false)
+                    guard let i = displays.firstIndex(where: { $0.info.id == info.id }) else {
+                        throw CaptureError.failed("找不到鼠标所在的显示器")
+                    }
+                    present(displays: [displays[i]], initial: (0, CGRect(origin: .zero, size: displays[i].info.pixelSize)))
+                } catch {
+                    Alerts.show(title: "透明白板启动失败", message: error.localizedDescription)
+                }
+            }
+        } else {
+            let w = Int(info.pixelSize.width), h = Int(info.pixelSize.height)
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            guard let image = ctx.makeImage() else { return }
+            previousApp = NSWorkspace.shared.frontmostApplication
+            present(displays: [FrozenDisplay(info: info, screen: screen, image: image)],
+                    initial: (0, CGRect(origin: .zero, size: info.pixelSize)))
+        }
+    }
+
+    private func present(displays: [FrozenDisplay], initial: (display: Int, pixelRect: CGRect)?) {
+        isWhiteboard = true
+        let session = CaptureSession(displays: displays, settings: settings.settings.capture)
+        session.onFinish = { [weak self] action, result in self?.finish(action, result) }
+        session.onColorFormatChange = { [weak self] f in self?.settings.update { $0.capture.colorFormat = f } }
+        attachments = configureSession?(session) ?? []
+        self.session = session
+        session.show(initialSelection: initial)
     }
 
     /// 直接抓取并返回结果（不显示 overlay），用于 CLI / 重复上次区域静默截图等。

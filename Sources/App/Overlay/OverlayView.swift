@@ -14,7 +14,7 @@ final class OverlayView: NSView {
     init(frame: NSRect, displayIndex: Int, scale: CGFloat) {
         self.displayIndex = displayIndex
         chrome = ChromeView(frame: NSRect(origin: .zero, size: frame.size))
-        canvasContainer = PassthroughView(frame: NSRect(origin: .zero, size: frame.size))
+        canvasContainer = ChildHitView(frame: NSRect(origin: .zero, size: frame.size))
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
@@ -65,6 +65,17 @@ final class OverlayView: NSView {
 class PassthroughView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// 自身不接收鼠标，但允许子视图（如文本编辑框）接收。
+class ChildHitView: PassthroughView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        for sub in subviews.reversed() {
+            if let hit = sub.hitTest(local) { return hit }
+        }
+        return nil
+    }
 }
 
 /// 绘制选区、遮罩、尺寸标签、放大镜。内容由 CaptureSession 提供。
