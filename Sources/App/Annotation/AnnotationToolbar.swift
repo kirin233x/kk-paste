@@ -116,10 +116,15 @@ final class AnnotationToolbar: CaptureToolbar {
         guard let c = controller else { return }
         let target = c.styleTargetTool
         let style = c.displayedStyle
-        let sig = "\(target?.rawValue ?? "-")|\(String(describing: style))|\(settings.settings.annotation.palette.count)"
-        guard sig != styleSignature else { return }
+        // 只在“结构”变化时重建样式行；滑块拖动产生的数值变化不重建，否则正在拖动的滑块会被移除
+        let sig = Self.structuralSignature(tool: target, style: style, paletteCount: settings.settings.annotation.palette.count)
+        guard sig != styleSignature else {
+            updatePresetDots(style)
+            return
+        }
         styleSignature = sig
         styleRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        presetDots.removeAll()
         actionTargets.removeAll { ($0 as? BlockTarget)?.isStyle == true }
         guard let tool = target else {
             styleRow.isHidden = true
@@ -166,6 +171,21 @@ final class AnnotationToolbar: CaptureToolbar {
         onLayoutChange?()
     }
 
+    private var presetDots: [(width: Double, button: NSButton)] = []
+
+    static func structuralSignature(tool: AnnotationTool?, style s: AnnotationStyle, paletteCount: Int) -> String {
+        [tool?.rawValue ?? "-", s.areaShape.rawValue, s.fill == nil ? "nofill" : "fill",
+         s.textStrokeWidth > 0 ? "stroke" : "nostroke", s.textBackground == nil ? "nobg" : "bg",
+         "\(s.color.r),\(s.color.g),\(s.color.b)", s.dash.rawValue, s.arrowHead.rawValue, s.arrowEnds.rawValue,
+         s.counterStyle.rawValue, s.fontName, "\(paletteCount)"].joined(separator: "|")
+    }
+
+    private func updatePresetDots(_ style: AnnotationStyle) {
+        for (w, b) in presetDots {
+            b.image = Self.dotImage(diameter: min(16, max(3, CGFloat(w))), selected: abs(style.lineWidth - w) < 0.01)
+        }
+    }
+
     private func styleAction(_ body: @escaping (inout AnnotationStyle) -> Void) -> (AnyObject, Selector) {
         let t = BlockTarget { [weak self] in self?.controller?.updateStyle(body) }
         t.isStyle = true
@@ -206,7 +226,7 @@ final class AnnotationToolbar: CaptureToolbar {
         colorPanelTarget = relay
         panel.setTarget(relay)
         panel.setAction(#selector(ColorPanelRelay.changed(_:)))
-        panel.level = .screenSaver + 1
+        panel.level = .popUpMenu
         panel.orderFrontRegardless()
     }
 
@@ -221,6 +241,7 @@ final class AnnotationToolbar: CaptureToolbar {
             b.toolTip = "笔尖 \(Int(w))"
             b.translatesAutoresizingMaskIntoConstraints = false
             b.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            presetDots.append((w, b))
             styleRow.addArrangedSubview(b)
         }
         addSlider("粗细", value: style.lineWidth, range: 1...40) { s, v in s.lineWidth = v.rounded() }
@@ -321,14 +342,15 @@ final class AnnotationToolbar: CaptureToolbar {
         let t = BlockTarget { }
         t.isStyle = true
         t.popupBody = { [weak self] idx in
-            let name = idx == 0 ? "" : (NSFont(name: families[idx], size: 12)?.fontName ?? families[idx])
+            let name = idx == 0 ? "" : (NSFontManager.shared.font(withFamily: families[idx], traits: [], weight: 5, size: 12)?.fontName
+                ?? NSFont(name: families[idx], size: 12)?.fontName ?? families[idx])
             self?.controller?.updateStyle { s in s.fontName = name }
         }
         actionTargets.append(t)
         popup.target = t
         popup.action = #selector(BlockTarget.popup(_:))
         styleRow.addArrangedSubview(popup)
-        addSlider("字号", value: style.fontSize, range: 8...120) { s, v in s.fontSize = v.rounded() }
+        addFontSizePopup(style)
         let stroke = NSButton(checkboxWithTitle: "描边", target: nil, action: nil)
         stroke.controlSize = .small
         stroke.font = .systemFont(ofSize: 11)
@@ -365,6 +387,28 @@ final class AnnotationToolbar: CaptureToolbar {
         }
     }
 
+    private func addFontSizePopup(_ style: AnnotationStyle) {
+        var sizes: [Double] = [10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 42, 48, 56, 64, 72, 96, 120]
+        let current = style.fontSize.rounded()
+        if !sizes.contains(current) { sizes.append(current); sizes.sort() }
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.controlSize = .small
+        popup.font = .systemFont(ofSize: 11)
+        popup.addItems(withTitles: sizes.map { "\(Int($0)) 号" })
+        popup.selectItem(at: sizes.firstIndex(of: current) ?? 0)
+        popup.toolTip = "字号"
+        let t = BlockTarget { }
+        t.isStyle = true
+        t.popupBody = { [weak self] idx in
+            guard sizes.indices.contains(idx) else { return }
+            self?.controller?.updateStyle { s in s.fontSize = sizes[idx] }
+        }
+        actionTargets.append(t)
+        popup.target = t
+        popup.action = #selector(BlockTarget.popup(_:))
+        styleRow.addArrangedSubview(popup)
+    }
+
     private func addColorWell(_ color: RGBAColor, apply: @escaping (inout AnnotationStyle, RGBAColor) -> Void) {
         let sw = ColorSwatch(color: color, selected: false)
         sw.onClick = { [weak self] in
@@ -375,7 +419,7 @@ final class AnnotationToolbar: CaptureToolbar {
             self?.colorPanelTarget = relay
             panel.setTarget(relay)
             panel.setAction(#selector(ColorPanelRelay.changed(_:)))
-            panel.level = .screenSaver + 1
+            panel.level = .popUpMenu
             panel.orderFrontRegardless()
         }
         styleRow.addArrangedSubview(sw)

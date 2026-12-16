@@ -18,6 +18,8 @@ enum WindowList {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [] }
         var result: [WindowSnapshot] = []
+        // 主屏高度用于判断“铺满整块屏幕”的窗口（CG 坐标与 NSScreen 尺寸一致）
+        let screenSizes = NSScreen.screens.map(\.frame.size)
         for w in info {
             guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != excludingPID,
                   let boundsDict = w[kCGWindowBounds as String] as? NSDictionary,
@@ -28,12 +30,27 @@ enum WindowList {
             guard alpha > 0.01, bounds.width >= 8, bounds.height >= 8 else { continue }
             // 跳过屏保 / 系统遮罩等超高层级窗口
             guard layer < Int(CGWindowLevelForKey(.screenSaverWindow)) else { continue }
+            let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+            // 系统的透明覆盖层：看不见，但会挡住真正的窗口
+            if ignoredOwners.contains(owner) { continue }
+            if layer != 0 {
+                // 非普通层级且铺满整块屏幕的窗口（通知中心、台前调度、各种遮罩）几乎都是透明层
+                let coversScreen = screenSizes.contains { bounds.width >= $0.width * 0.95 && bounds.height >= $0.height * 0.9 }
+                if coversScreen { continue }
+            }
+            // 未命名、无标题、并且极窄的辅助窗口（例如窗口边缘的缩放热区）
+            if layer == 0 && (bounds.width < 24 || bounds.height < 24) { continue }
             result.append(WindowSnapshot(windowID: id, pid: pid, frame: bounds, layer: layer,
-                                         ownerName: w[kCGWindowOwnerName as String] as? String ?? "",
+                                         ownerName: owner,
                                          title: w[kCGWindowName as String] as? String ?? ""))
         }
         return result
     }
+
+    private static let ignoredOwners: Set<String> = [
+        "Window Server", "WindowManager", "Spotlight", "TextInputMenuAgent", "TextInputSwitcher",
+        "Notification Center", "通知中心", "universalAccessAuthWarn", "screencaptureui", "AutoFill",
+    ]
 
     static func window(at cgPoint: CGPoint, in windows: [WindowSnapshot]) -> WindowSnapshot? {
         windows.first { $0.frame.contains(cgPoint) }

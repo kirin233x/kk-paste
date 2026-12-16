@@ -158,7 +158,7 @@ final class OutputController {
 
     // MARK: 分享与自定义命令
 
-    func share(_ image: CGImage, from view: NSView?, rect: NSRect? = nil) {
+    func share(_ image: CGImage, from view: NSView?, rect: NSRect? = nil, at screenPoint: NSPoint? = nil) {
         let img = decorated(image)
         let dir = Paths.tempDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -169,8 +169,8 @@ final class OutputController {
             picker.show(relativeTo: rect ?? view.bounds, of: view, preferredEdge: .minY)
         } else {
             // 没有锚点视图时，在鼠标位置建一个临时窗口作为锚点
-            let anchor = AnchorWindow.make(at: NSEvent.mouseLocation)
-            NSApp.activate()
+            let anchor = AnchorWindow.make(at: screenPoint ?? NSEvent.mouseLocation)
+            NSApp.activate(ignoringOtherApps: true)
             picker.show(relativeTo: anchor.contentView!.bounds, of: anchor.contentView!, preferredEdge: .minY)
             DispatchQueue.main.asyncAfter(deadline: .now() + 60) { anchor.close() }
         }

@@ -21,8 +21,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     func setIdleIcon() {
         guard let button = statusItem.button else { return }
-        let image = NSImage(systemSymbolName: "scissors", accessibilityDescription: "kkpaste")
-        image?.isTemplate = true
+        // 彩色菜单栏图标（来自 Assets.xcassets，深色 / 浅色菜单栏都清晰）
+        let image = NSImage(named: "StatusIcon") ?? NSImage(systemSymbolName: "scissors", accessibilityDescription: "kkpaste")
+        image?.size = NSSize(width: 18, height: 18)
+        image?.isTemplate = false
         button.image = image
         button.title = ""
         button.imagePosition = .imageOnly

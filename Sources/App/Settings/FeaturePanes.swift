@@ -296,7 +296,12 @@ struct RecordingPane: View {
             }
             Section("GIF") {
                 Stepper("默认帧率：\(model.settings.recording.gifFPS) fps", value: model.binding(\.recording.gifFPS), in: 1...30)
-                Stepper("默认最大宽度：\(model.settings.recording.gifMaxWidth) px", value: model.binding(\.recording.gifMaxWidth), in: 120...3840, step: 40)
+                Picker("默认分辨率", selection: model.binding(\.recording.gifScale)) {
+                    ForEach(GIFPlanner.scaleChoices, id: \.self) { s in
+                        Text(s == 1 ? "原始分辨率" : "\(Int((s * 100).rounded()))%").tag(s)
+                    }
+                }
+                Toggle("复制 / 保存后自动关闭预览窗口", isOn: model.binding(\.recording.closePreviewAfterExport))
                 if let path = GIFExporter.gifskiPath {
                     Toggle("默认使用 gifski（\(path)）", isOn: model.binding(\.recording.preferGifski))
                 } else {

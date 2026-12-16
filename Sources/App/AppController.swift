@@ -86,8 +86,16 @@ final class AppController {
             outs.cancel = { [weak session] in session?.cancel() }
             outs.ocr = { [weak session] in session?.perform(.ocr) }
             outs.share = { [weak self, weak session] view in
-                guard let self, let result = session?.makeResult() else { NSSound.beep(); return }
-                self.output.share(result.image, from: view)
+                guard let self, let session, let result = session.makeResult() else { NSSound.beep(); return }
+                // 截图界面层级高于菜单，分享菜单会被盖住：先记下按钮位置并退出截图界面，再弹出分享菜单
+                var anchor = NSEvent.mouseLocation
+                if let window = view.window {
+                    let r = window.convertToScreen(view.convert(view.bounds, to: nil))
+                    anchor = NSPoint(x: r.midX, y: r.minY)
+                }
+                self.history.add(result)
+                session.cancel()
+                DispatchQueue.main.async { self.output.share(result.image, from: nil, at: anchor) }
             }
             annotation.outputs = outs
             annotation.attach()

@@ -37,7 +37,7 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
         case .pen: return "pencil.tip"
         case .marker: return "highlighter"
         case .mosaic: return "checkerboard.rectangle"
-        case .blur: return "drop"
+        case .blur: return "aqi.medium"
         case .text: return "textformat"
         case .eraser: return "eraser"
         case .counter: return "1.circle"

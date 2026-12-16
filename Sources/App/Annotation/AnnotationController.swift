@@ -260,8 +260,10 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             polyline = Annotation(tool: .polyline, style: style, points: [start, start])
         case .pen:
             drag = .creating(Annotation(tool: .pen, style: style, points: [start]), start: start)
-        case .marker, .mosaic, .blur, .eraser where style.areaShape == .freehand:
-            drag = .creating(Annotation(tool: tool, style: style, points: [start]), start: start)
+        case .marker, .mosaic, .blur, .eraser:
+            // 注意：多个模式后的 where 只作用于最后一个模式，所以这里显式判断形状
+            let points = style.areaShape == .freehand ? [start] : [start, start]
+            drag = .creating(Annotation(tool: tool, style: style, points: points), start: start)
         case .magnifier:
             drag = .creating(Annotation(tool: .magnifier, style: style, points: [start, start, start]), start: start)
         default:
@@ -286,8 +288,14 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             switch a.tool {
             case .pen:
                 if let last = a.points.last, hypot(last.x - q.x, last.y - q.y) >= 1 { a.points.append(q) }
-            case .marker, .mosaic, .blur, .eraser where a.style.areaShape == .freehand:
-                if let last = a.points.last, hypot(last.x - q.x, last.y - q.y) >= 1 { a.points.append(q) }
+            case .marker, .mosaic, .blur, .eraser:
+                if a.style.areaShape == .freehand {
+                    if let last = a.points.last, hypot(last.x - q.x, last.y - q.y) >= 1 { a.points.append(q) }
+                } else {
+                    let (p0, p1) = AnnotationGeometry.constrainedRect(from: start, to: q, square: shift, fromCenter: option)
+                    a.points[0] = p0
+                    a.points[1] = p1
+                }
             case .line, .arrow:
                 a.points[1] = shift ? AnnotationGeometry.snap45(from: start, to: q) : q
             case .counter:

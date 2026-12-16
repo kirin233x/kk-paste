@@ -58,11 +58,12 @@ final class CaptureAnnotation: AnnotationHost {
             controller.performRedo()
             return true
         case .escape:
+            // 正在输入文字时，Esc 先结束输入；否则交给截图界面直接退出
             if controller.isEditingText {
                 controller.commitText()
                 return true
             }
-            return controller.performUndo()
+            return false
         default:
             return false
         }

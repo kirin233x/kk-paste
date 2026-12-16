@@ -16,9 +16,12 @@ public struct RecordingSettings: Codable, Equatable {
     public var countdownSeconds = 3
     /// 视频保存目录，空字符串表示 ~/Movies/kkpaste。
     public var saveDirectory = ""
-    public var gifFPS = 12
-    public var gifMaxWidth = 800
+    public var gifFPS = 15
+    /// GIF 分辨率相对视频的比例（1 = 原始分辨率）。
+    public var gifScale: Double = 1
     public var preferGifski = false
+    /// 导出 / 复制 GIF 或保存视频后自动关闭预览窗口。
+    public var closePreviewAfterExport = true
 
     public init() {}
 
@@ -31,7 +34,7 @@ public struct RecordingSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case fps, codec, captureSystemAudio, captureMicrophone, showsCursor, highlightClicks, countdownSeconds
-        case saveDirectory, gifFPS, gifMaxWidth, preferGifski
+        case saveDirectory, gifFPS, gifScale, preferGifski, closePreviewAfterExport
     }
 
     public init(from decoder: Decoder) throws {
@@ -46,7 +49,8 @@ public struct RecordingSettings: Codable, Equatable {
         countdownSeconds = min(max(c.value(.countdownSeconds, default: d.countdownSeconds), 0), 10)
         saveDirectory = c.value(.saveDirectory, default: d.saveDirectory)
         gifFPS = min(max(c.value(.gifFPS, default: d.gifFPS), 1), 50)
-        gifMaxWidth = max(c.value(.gifMaxWidth, default: d.gifMaxWidth), 16)
+        gifScale = min(max(c.value(.gifScale, default: d.gifScale), 0.1), 1)
+        closePreviewAfterExport = c.value(.closePreviewAfterExport, default: d.closePreviewAfterExport)
         preferGifski = c.value(.preferGifski, default: d.preferGifski)
     }
 }
@@ -134,6 +138,14 @@ public enum GIFPlanner {
         let oh = max(2, Int((h * scale).rounded()))
         return (ow, oh)
     }
+
+    /// 按比例缩放，结果至少 2×2。
+    public static func scaledSize(source: CGSizeLike, scale: Double) -> (width: Int, height: Int) {
+        let s = min(max(scale, 0.01), 1)
+        return (max(2, Int((source.w * s).rounded())), max(2, Int((source.h * s).rounded())))
+    }
+
+    public static let scaleChoices: [Double] = [1, 0.75, 0.5, 0.33, 0.25]
 
     /// 根据若干采样帧的编码大小外推总大小。
     /// sampleBytes 中第一个值为首帧（完整帧，通常最大），其余为后续帧。

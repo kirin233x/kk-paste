@@ -30,15 +30,17 @@ class CaptureToolbar: NSView {
     override var isFlipped: Bool { true }
 
     static func button(symbol: String, tip: String, target: AnyObject?, action: Selector) -> NSButton {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
+        // 半粗、稍大的图标，在深色 / 浅色截图上都更清楚
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(config) ?? NSImage()
         let b = NSButton(image: image, target: target, action: action)
         b.bezelStyle = .regularSquare
         b.isBordered = false
         b.toolTip = tip
         b.setButtonType(.momentaryPushIn)
         b.translatesAutoresizingMaskIntoConstraints = false
-        b.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
         return b
     }
 

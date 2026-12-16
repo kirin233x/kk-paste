@@ -297,8 +297,13 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         refreshAll()
     }
 
+    /// 右键：有选区时回到重新选择，没有选区时退出。
     func rightMouseDown(_ p: CGPoint, display: Int, event: NSEvent) {
-        perform(.escape)
+        if phase == .selected || editor != nil {
+            clearSelection()
+        } else {
+            finish(.cancel)
+        }
     }
 
     func scrollWheel(_ p: CGPoint, display: Int, event: NSEvent) {
@@ -407,11 +412,8 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         case .save: finish(.save)
         case .pin: finish(.pin)
         case .escape:
-            if phase == .selected || editor != nil {
-                clearSelection()
-            } else {
-                finish(.cancel)
-            }
+            // 一次 Esc 直接退出截图（有选区时也一样）
+            finish(.cancel)
         case .cycleDetectionMode, .previousHistory, .nextHistory, .refresh, .undo, .redo, .ocr:
             NSSound.beep()
         }

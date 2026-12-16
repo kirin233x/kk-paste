@@ -127,11 +127,13 @@ final class ChromeView: PassthroughView {
         if let sel = m.selection {
             ctx.saveGState()
             ctx.setStrokeColor(Self.accent.cgColor)
-            ctx.setLineWidth(1)
-            ctx.addPath(Self.selectionPath(sel.insetBy(dx: -0.5, dy: -0.5), radius: m.cornerRadius))
+            ctx.setLineWidth(2)
+            // 边框画在选区外侧，不遮挡选区内容
+            ctx.addPath(Self.selectionPath(sel.insetBy(dx: -1, dy: -1), radius: m.cornerRadius))
             ctx.strokePath()
             if m.showHandles {
-                let s: CGFloat = 6
+                let s: CGFloat = 7
+                ctx.setLineWidth(1.5)
                 for p in Self.handlePoints(sel) {
                     let r = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
                     ctx.setFillColor(NSColor.white.cgColor)

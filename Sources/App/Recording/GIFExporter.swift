@@ -14,24 +14,31 @@ enum GIFExporter {
 
     struct Options {
         var fps: Int
-        var maxWidth: Int
+        /// 相对视频分辨率的比例，1 为原始分辨率。
+        var scale: Double
         var range: CMTimeRange
         var useGifski: Bool
     }
 
-    static func outputSize(for asset: AVAsset, maxWidth: Int) async throws -> (width: Int, height: Int) {
+    /// 视频的显示尺寸（像素，已应用旋转）。
+    static func videoSize(for asset: AVAsset) async throws -> CGSizeLike {
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw RecordingError.failed("文件中没有视频轨道")
         }
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
         let r = CGRect(origin: .zero, size: natural).applying(transform)
-        return GIFPlanner.outputSize(source: CGSizeLike(w: abs(r.width), h: abs(r.height)), maxWidth: maxWidth)
+        return CGSizeLike(w: abs(r.width), h: abs(r.height))
+    }
+
+    static func outputSize(for asset: AVAsset, scale: Double) async throws -> (width: Int, height: Int) {
+        GIFPlanner.scaledSize(source: try await videoSize(for: asset), scale: scale)
     }
 
     private static func generator(for asset: AVAsset, size: (width: Int, height: Int), fps: Int) -> AVAssetImageGenerator {
         let g = AVAssetImageGenerator(asset: asset)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: size.width, height: size.height)
+        g.apertureMode = .cleanAperture
         let tol = CMTime(value: 1, timescale: CMTimeScale(max(2, fps * 2)))
         g.requestedTimeToleranceBefore = tol
         g.requestedTimeToleranceAfter = tol
@@ -40,7 +47,7 @@ enum GIFExporter {
 
     /// 编码少量采样帧估算体积（单帧 GIF 的大小 × 帧数，ImageIO 不做帧间差分，因此误差较小）。
     static func estimate(asset: AVAsset, options: Options) async throws -> Int {
-        let size = try await outputSize(for: asset, maxWidth: options.maxWidth)
+        let size = try await outputSize(for: asset, scale: options.scale)
         let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
         guard !times.isEmpty else { return 0 }
         let g = generator(for: asset, size: size, fps: options.fps)
@@ -67,7 +74,7 @@ enum GIFExporter {
     /// 导出 GIF。progress 在主线程回调（0...1）；通过 Task 取消。
     static func export(asset: AVAsset, options: Options, to url: URL,
                        progress: @escaping @MainActor (Double) -> Void) async throws {
-        let size = try await outputSize(for: asset, maxWidth: options.maxWidth)
+        let size = try await outputSize(for: asset, scale: options.scale)
         let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
         guard !times.isEmpty else { throw RecordingError.failed("选取的时间范围太短") }
         let g = generator(for: asset, size: size, fps: options.fps)
@@ -98,8 +105,12 @@ enum GIFExporter {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, times.count, nil) else {
             throw RecordingError.failed("无法创建 GIF 文件：\(url.path)")
         }
+        // 每帧使用独立调色板（而不是全局共用一张），颜色更准确
         CGImageDestinationSetProperties(dest, [
-            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
+            kCGImagePropertyGIFDictionary: [
+                kCGImagePropertyGIFLoopCount: 0,
+                kCGImagePropertyGIFHasGlobalColorMap: false,
+            ],
         ] as CFDictionary)
         let delays = GIFPlanner.frameDelays(fps: options.fps, frameCount: times.count)
         for (i, t) in times.enumerated() {

@@ -59,6 +59,13 @@ final class GIFPlannerTests: XCTestCase {
         XCTAssertEqual(small.width, 400)
     }
 
+    func testScaledSize() {
+        let s = GIFPlanner.scaledSize(source: CGSizeLike(w: 2880, h: 1800), scale: 0.5)
+        XCTAssertEqual(s.width, 1440)
+        XCTAssertEqual(s.height, 900)
+        XCTAssertEqual(GIFPlanner.scaledSize(source: CGSizeLike(w: 3, h: 3), scale: 0.1).width, 2)
+    }
+
     func testEstimate() {
         XCTAssertEqual(GIFPlanner.estimateBytes(sampleBytes: [10_000, 2_000, 4_000], totalFrames: 11), 10_000 + 30_000 + 800)
         XCTAssertEqual(GIFPlanner.estimateBytes(sampleBytes: [], totalFrames: 5), 0)

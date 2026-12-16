@@ -8,7 +8,9 @@ final class OverlayWindow: NSPanel {
         super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         setFrame(screen.frame, display: false)
-        level = .screenSaver
+        // 低于弹出菜单一级：仍然盖过菜单栏（24/25）和 Dock（20），
+        // 但工具栏的下拉菜单、提示文字（tooltip）、系统分享菜单能显示在截图界面之上
+        level = OverlayWindow.overlayLevel
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = true
         backgroundColor = .black
@@ -19,6 +21,8 @@ final class OverlayWindow: NSPanel {
         acceptsMouseMovedEvents = true
         animationBehavior = .none
     }
+
+    static let overlayLevel = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
