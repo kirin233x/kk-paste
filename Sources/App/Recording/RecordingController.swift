@@ -15,7 +15,7 @@ final class RecordingController {
     private(set) var isPaused = false
     private var starting = false
     /// 菜单栏状态更新：nil 表示恢复普通图标。
-    var onStatus: ((_ elapsed: TimeInterval, _ paused: Bool)?) -> Void = { _ in }
+    var onStatus: ((elapsed: TimeInterval, paused: Bool)?) -> Void = { _ in }
     var onFinished: ((URL) -> Void)?
 
     init(settings: SettingsModel) {
