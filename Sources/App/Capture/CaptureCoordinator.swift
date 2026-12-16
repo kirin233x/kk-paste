@@ -21,6 +21,9 @@ final class CaptureCoordinator {
     }
 
     var isActive: Bool { session != nil || starting }
+    enum Purpose { case normal, ocr, colorPicker }
+    /// 当前会话的用途：普通截图、截图后识别文字、全局取色。
+    private(set) var purpose: Purpose = .normal
     /// 当前（或即将显示的）会话是否为白板。
     private(set) var isWhiteboard = false
 
@@ -34,8 +37,9 @@ final class CaptureCoordinator {
         case size(width: CGFloat, height: CGFloat)
     }
 
-    func start(_ mode: StartMode = .interactive) {
+    func start(_ mode: StartMode = .interactive, purpose: Purpose = .normal) {
         guard !isActive else { return }
+        self.purpose = purpose
         guard Permissions.ensureScreenRecording() else { return }
         starting = true
         isWhiteboard = false
@@ -99,6 +103,7 @@ final class CaptureCoordinator {
     /// 或以冻结的当前屏幕作为底图（transparent=true，即在屏幕上直接涂画），预选整个屏幕。
     func startWhiteboard(transparent: Bool) {
         guard !isActive else { return }
+        purpose = .normal
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let info = screen.displayInfo

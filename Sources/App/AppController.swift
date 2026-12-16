@@ -76,8 +76,32 @@ final class AppController {
             annotation.outputs = outs
             annotation.attach()
             if self.capture.isWhiteboard { annotation.selectTool(.pen) }
-            session.commandHandler = { command, isRepeat in
-                annotation.handle(command) || features.handle(command, isRepeat: isRepeat)
+            let purpose = self.capture.purpose
+            if purpose == .colorPicker {
+                session.mouseInterceptor = { [weak session] kind, _, _, _ in
+                    guard let session else { return false }
+                    if kind == .down {
+                        session.perform(.copyColor)
+                        let text = NSPasteboard.general.string(forType: .string) ?? ""
+                        session.cancel()
+                        if !text.isEmpty { Toast.show("已复制颜色 \(text)") }
+                    }
+                    return kind != .moved
+                }
+                DispatchQueue.main.async { [weak session] in session?.showHint("单击复制光标处颜色，Esc 退出") }
+            } else if purpose == .ocr {
+                DispatchQueue.main.async { [weak session] in session?.showHint("选择区域后按回车识别文字") }
+            }
+            session.commandHandler = { [weak session] command, isRepeat in
+                if annotation.handle(command) { return true }
+                let wantsOCR = command == .ocr || (purpose == .ocr && (command == .confirm || command == .copy))
+                if wantsOCR {
+                    guard let session, let result = session.makeResult() else { NSSound.beep(); return true }
+                    session.cancel()
+                    RecognitionRunner.ocr(result.image)
+                    return true
+                }
+                return features.handle(command, isRepeat: isRepeat)
             }
             return [features, annotation]
         }
@@ -87,6 +111,7 @@ final class AppController {
     }
 
     private func configurePins() {
+        pins.ocr = { image in RecognitionRunner.ocr(image) }
         pins.annotate = { [weak self] pin in
             guard let self else { return }
             let annotation = pin.annotation ?? PinAnnotation(pin: pin, settings: self.settings)
@@ -188,6 +213,22 @@ final class AppController {
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
         r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
 
+        r.register(.captureAndOCR) { [weak self] in self?.capture.start(.interactive, purpose: .ocr) }
+        r.register(.colorPicker) { [weak self] in self?.capture.start(.interactive, purpose: .colorPicker) }
+        r.register(.ocrClipboardImage) {
+            guard let image = Recognizer.clipboardImage() else {
+                Alerts.show(title: "剪贴板中没有图片", message: "请先复制一张图片（或图片文件），再执行文字识别。")
+                return
+            }
+            RecognitionRunner.ocr(image)
+        }
+        r.register(.decodeBarcodeInClipboard) {
+            guard let image = Recognizer.clipboardImage() else {
+                Alerts.show(title: "剪贴板中没有图片", message: "请先复制一张包含二维码或条形码的图片。")
+                return
+            }
+            RecognitionRunner.barcodes(image)
+        }
         r.register(.whiteboard) { [weak self] in
             self?.capture.startWhiteboard(transparent: false)
         }

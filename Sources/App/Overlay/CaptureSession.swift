@@ -211,7 +211,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         case .selected:
             guard display == activeDisplay, var ed = editor, let rect = ed.rect else { return }
             if event.clickCount == 2, rect.contains(pixel(p, display: display)) {
-                finish(.copy)
+                perform(.confirm)
                 return
             }
             let tolerance = 6 * displays[display].info.scale
