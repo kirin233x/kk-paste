@@ -77,16 +77,7 @@ schemes:
     build:
       targets:
         kkpaste: all
-        kkpaste-cli:
-    type: tool
-    platform: macOS
-    # 直接编译共享的协议代码，CLI 不依赖任何框架，可以被软链接到任意位置运行
-    sources: [Sources/CLI, Sources/Shared]
-    settings:
-      base:
-        PRODUCT_NAME: kkpaste-cli
-        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.cli
-        SKIP_INSTALL: YES
-  KKCoreTests: [test]
+        kkpaste-cli: all
+        KKCoreTests: [test]
     test:
       targets: [KKCoreTests]
