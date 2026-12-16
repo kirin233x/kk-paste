@@ -1,0 +1,171 @@
+import CoreGraphics
+import Foundation
+
+/// 定长环形缓冲：最新的在前，超出容量时淘汰最旧的。
+public struct RingBuffer<Element> {
+    public private(set) var items: [Element] = []
+    public private(set) var capacity: Int
+
+    public init(capacity: Int) {
+        self.capacity = max(1, capacity)
+    }
+
+    /// 插入到最前，返回被淘汰的元素。
+    @discardableResult
+    public mutating func push(_ e: Element) -> [Element] {
+        items.insert(e, at: 0)
+        return trim()
+    }
+
+    /// 修改容量，返回被淘汰的元素。
+    @discardableResult
+    public mutating func setCapacity(_ n: Int) -> [Element] {
+        capacity = max(1, n)
+        return trim()
+    }
+
+    /// 从已有（新→旧排序）的元素恢复。
+    @discardableResult
+    public mutating func restore(_ elements: [Element]) -> [Element] {
+        items = elements
+        return trim()
+    }
+
+    @discardableResult
+    public mutating func remove(at index: Int) -> Element? {
+        guard items.indices.contains(index) else { return nil }
+        return items.remove(at: index)
+    }
+
+    private mutating func trim() -> [Element] {
+        guard items.count > capacity else { return [] }
+        let evicted = Array(items[capacity...])
+        items.removeLast(items.count - capacity)
+        return evicted
+    }
+
+    public var count: Int { items.count }
+    public subscript(i: Int) -> Element? { items.indices.contains(i) ? items[i] : nil }
+}
+
+/// 一条截图历史的元数据。
+public struct HistoryEntry: Codable, Equatable, Identifiable {
+    public var id: UUID
+    public var date: Date
+    /// 选区（所在显示器像素坐标，左上原点）。
+    public var pixelRect: CGRect
+    public var displayID: UInt32
+    /// 当时显示器的 AppKit 全局 frame 与缩放。
+    public var displayFrame: CGRect
+    public var displayScale: CGFloat
+    /// 文件夹名（相对于历史目录）。
+    public var folder: String
+
+    public init(id: UUID = UUID(), date: Date = Date(), pixelRect: CGRect, displayID: UInt32,
+                displayFrame: CGRect, displayScale: CGFloat, folder: String? = nil) {
+        self.id = id
+        self.date = date
+        self.pixelRect = pixelRect
+        self.displayID = displayID
+        self.displayFrame = displayFrame
+        self.displayScale = displayScale
+        self.folder = folder ?? HistoryEntry.folderName(date: date, id: id)
+    }
+
+    static func folderName(date: Date, id: UUID) -> String {
+        let ms = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        return "\(ms)-\(id.uuidString)"
+    }
+}
+
+/// 截图历史的持久化存储。目录结构：
+/// <root>/<毫秒时间戳>-<UUID>/{final.png, original.png, meta.json}
+public final class HistoryStore {
+    public static let finalName = "final.png"
+    public static let originalName = "original.png"
+    public static let metaName = "meta.json"
+
+    public let root: URL
+    private var buffer: RingBuffer<HistoryEntry>
+    private let fileManager: FileManager
+
+    public init(root: URL, limit: Int, fileManager: FileManager = .default) {
+        self.root = root
+        self.fileManager = fileManager
+        buffer = RingBuffer(capacity: limit)
+        load()
+    }
+
+    /// 最新的在前。
+    public var entries: [HistoryEntry] { buffer.items }
+    public var limit: Int { buffer.capacity }
+
+    public func entry(at index: Int) -> HistoryEntry? { buffer[index] }
+
+    public func finalURL(for e: HistoryEntry) -> URL {
+        root.appendingPathComponent(e.folder).appendingPathComponent(Self.finalName)
+    }
+
+    public func originalURL(for e: HistoryEntry) -> URL {
+        root.appendingPathComponent(e.folder).appendingPathComponent(Self.originalName)
+    }
+
+    /// 从磁盘加载，跳过损坏的条目，超出上限的删除。
+    public func load() {
+        var found: [HistoryEntry] = []
+        let decoder = JSONDecoder()
+        if let dirs = try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            for dir in dirs {
+                let metaURL = dir.appendingPathComponent(Self.metaName)
+                guard let data = try? Data(contentsOf: metaURL),
+                      var entry = try? decoder.decode(HistoryEntry.self, from: data) else { continue }
+                entry.folder = dir.lastPathComponent
+                guard fileManager.fileExists(atPath: finalURL(for: entry).path) else { continue }
+                found.append(entry)
+            }
+        }
+        found.sort { $0.date > $1.date }
+        let evicted = buffer.restore(found)
+        delete(evicted)
+    }
+
+    /// 写入一条新记录，返回该记录。超过上限时自动删除最旧的。
+    @discardableResult
+    public func add(finalPNG: Data, originalPNG: Data, entry: HistoryEntry) throws -> HistoryEntry {
+        let dir = root.appendingPathComponent(entry.folder, isDirectory: true)
+        try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            try finalPNG.write(to: dir.appendingPathComponent(Self.finalName), options: .atomic)
+            try originalPNG.write(to: dir.appendingPathComponent(Self.originalName), options: .atomic)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(entry).write(to: dir.appendingPathComponent(Self.metaName), options: .atomic)
+        } catch {
+            try? fileManager.removeItem(at: dir)
+            throw error
+        }
+        delete(buffer.push(entry))
+        return entry
+    }
+
+    public func setLimit(_ n: Int) {
+        delete(buffer.setCapacity(n))
+    }
+
+    public func remove(_ id: UUID) {
+        guard let i = buffer.items.firstIndex(where: { $0.id == id }), let e = buffer.remove(at: i) else { return }
+        delete([e])
+    }
+
+    public func removeAll() {
+        let all = buffer.items
+        buffer.restore([])
+        delete(all)
+    }
+
+    private func delete(_ entries: [HistoryEntry]) {
+        for e in entries {
+            try? fileManager.removeItem(at: root.appendingPathComponent(e.folder))
+        }
+    }
+}

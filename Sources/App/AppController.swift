@@ -7,6 +7,7 @@ final class AppController {
     let settings = SettingsModel()
     let hotkeyStatus = HotkeyStatusModel()
     let router = ActionRouter()
+    lazy var capture = CaptureCoordinator(settings: settings)
 
     private var hotkeyCenter: HotkeyCenter?
     private var statusItem: StatusItemController?
@@ -52,6 +53,8 @@ final class AppController {
     private func registerActions() {
         router.register(.openSettings) { [weak self] in self?.showSettings() }
         router.register(.showOnboarding) { [weak self] in self?.showOnboarding() }
+        router.register(.captureScreen) { [weak self] in self?.capture.start(.interactive) }
+        router.register(.captureFullScreen) { [weak self] in self?.capture.start(.fullScreen) }
         hotkeyStatus.handled = router.handledActions
     }
 

@@ -24,6 +24,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
+        menu.addItem(actionItem("截图", .captureScreen))
+        menu.addItem(actionItem("截取全屏", .captureFullScreen))
+        menu.addItem(.separator())
         menu.addItem(actionItem("设置…", .openSettings, key: ","))
         menu.addItem(actionItem("权限与引导…", .showOnboarding))
         menu.addItem(.separator())

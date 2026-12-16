@@ -9,6 +9,18 @@ public enum Paths {
         return base.appendingPathComponent(appFolderName, isDirectory: true)
     }
 
+    public static var historyDirectory: URL {
+        applicationSupport.appendingPathComponent("History", isDirectory: true)
+    }
+
+    public static var pinHistoryDirectory: URL {
+        applicationSupport.appendingPathComponent("PinHistory", isDirectory: true)
+    }
+
+    public static var tempDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("kkpaste", isDirectory: true)
+    }
+
     public static var settingsFile: URL {
         applicationSupport.appendingPathComponent("settings.json", isDirectory: false)
     }

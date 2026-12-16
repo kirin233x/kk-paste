@@ -1,0 +1,106 @@
+import XCTest
+@testable import KKCore
+
+final class RingBufferTests: XCTestCase {
+    func testPushEvictsOldest() {
+        var b = RingBuffer<Int>(capacity: 3)
+        XCTAssertEqual(b.push(1), [])
+        b.push(2)
+        b.push(3)
+        XCTAssertEqual(b.items, [3, 2, 1])
+        XCTAssertEqual(b.push(4), [1])
+        XCTAssertEqual(b.items, [4, 3, 2])
+    }
+
+    func testShrinkCapacityEvicts() {
+        var b = RingBuffer<Int>(capacity: 5)
+        (1...5).forEach { b.push($0) }
+        XCTAssertEqual(b.setCapacity(2), [3, 2, 1])
+        XCTAssertEqual(b.items, [5, 4])
+        XCTAssertEqual(b.setCapacity(10), [])
+    }
+
+    func testCapacityAtLeastOne() {
+        var b = RingBuffer<Int>(capacity: 0)
+        b.push(1); b.push(2)
+        XCTAssertEqual(b.items, [2])
+    }
+
+    func testSubscriptOutOfRange() {
+        let b = RingBuffer<Int>(capacity: 3)
+        XCTAssertNil(b[0])
+    }
+}
+
+final class HistoryStoreTests: XCTestCase {
+    private var root: URL!
+
+    override func setUp() {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("kkpaste-history-\(UUID().uuidString)")
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func entry(_ offset: TimeInterval) -> HistoryEntry {
+        HistoryEntry(date: Date(timeIntervalSince1970: 1_700_000_000 + offset),
+                     pixelRect: CGRect(x: 10, y: 20, width: 300, height: 200),
+                     displayID: 7, displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), displayScale: 2)
+    }
+
+    private func folders() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
+    }
+
+    func testAddPersistsAndEvicts() throws {
+        let store = HistoryStore(root: root, limit: 3)
+        var added: [HistoryEntry] = []
+        for i in 0..<5 {
+            added.append(try store.add(finalPNG: Data([UInt8(i)]), originalPNG: Data([0xFF]), entry: entry(TimeInterval(i))))
+        }
+        XCTAssertEqual(store.entries.map(\.id), added.reversed().prefix(3).map(\.id))
+        XCTAssertEqual(folders().count, 3, "被淘汰的记录必须从磁盘删除")
+        XCTAssertEqual(try Data(contentsOf: store.finalURL(for: store.entries[0])), Data([4]))
+        XCTAssertEqual(try Data(contentsOf: store.originalURL(for: store.entries[0])), Data([0xFF]))
+    }
+
+    func testReloadFromDisk() throws {
+        let a = HistoryStore(root: root, limit: 3)
+        try a.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(1))
+        let newest = try a.add(finalPNG: Data([2]), originalPNG: Data([2]), entry: entry(2))
+        let b = HistoryStore(root: root, limit: 3)
+        XCTAssertEqual(b.entries.count, 2)
+        XCTAssertEqual(b.entries.first, newest)
+        XCTAssertEqual(b.entries.first?.pixelRect, CGRect(x: 10, y: 20, width: 300, height: 200))
+    }
+
+    func testReloadWithSmallerLimitPrunes() throws {
+        let a = HistoryStore(root: root, limit: 5)
+        for i in 0..<5 { try a.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(TimeInterval(i))) }
+        let b = HistoryStore(root: root, limit: 2)
+        XCTAssertEqual(b.entries.count, 2)
+        XCTAssertEqual(b.entries.first?.date, Date(timeIntervalSince1970: 1_700_000_004))
+        XCTAssertEqual(folders().count, 2)
+    }
+
+    func testCorruptEntriesSkipped() throws {
+        let a = HistoryStore(root: root, limit: 3)
+        try a.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(1))
+        let bad = root.appendingPathComponent("garbage")
+        try FileManager.default.createDirectory(at: bad, withIntermediateDirectories: true)
+        try Data("nope".utf8).write(to: bad.appendingPathComponent(HistoryStore.metaName))
+        XCTAssertEqual(HistoryStore(root: root, limit: 3).entries.count, 1)
+    }
+
+    func testSetLimitAndRemove() throws {
+        let store = HistoryStore(root: root, limit: 3)
+        for i in 0..<3 { try store.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: entry(TimeInterval(i))) }
+        store.setLimit(1)
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(folders().count, 1)
+        store.remove(store.entries[0].id)
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertTrue(folders().isEmpty)
+    }
+}

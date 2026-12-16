@@ -77,6 +77,9 @@ public struct AppSettings: Codable, Equatable {
     public var theme: Theme
     public var hotkeys: HotkeySettings
     public var hasCompletedOnboarding: Bool
+    public var capture = CaptureSettings()
+    public var history = HistorySettings()
+    public var output = OutputSettings()
 
     public init(schemaVersion: Int = AppSettings.currentSchemaVersion,
                 theme: Theme = .system,
@@ -89,7 +92,7 @@ public struct AppSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, theme, hotkeys, hasCompletedOnboarding
+        case schemaVersion, theme, hotkeys, hasCompletedOnboarding, capture, history, output
     }
 
     public init(from decoder: Decoder) throws {
@@ -100,6 +103,9 @@ public struct AppSettings: Codable, Equatable {
         hotkeys = (try? c.decodeIfPresent(HotkeySettings.self, forKey: .hotkeys)) ?? d.hotkeys
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding))
             ?? d.hasCompletedOnboarding
+        capture = c.value(.capture, default: d.capture)
+        history = c.value(.history, default: d.history)
+        output = c.value(.output, default: d.output)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -108,5 +114,8 @@ public struct AppSettings: Codable, Equatable {
         try c.encode(theme, forKey: .theme)
         try c.encode(hotkeys, forKey: .hotkeys)
         try c.encode(hasCompletedOnboarding, forKey: .hasCompletedOnboarding)
+        try c.encode(capture, forKey: .capture)
+        try c.encode(history, forKey: .history)
+        try c.encode(output, forKey: .output)
     }
 }
