@@ -108,6 +108,7 @@ final class HotkeyCenter {
                                              GetApplicationEventTarget(), 0, &ref)
             if status == noErr, let ref {
                 registrations[nextID] = Registration(ref: ref, action: action)
+                activeBindings[combo] = action
             } else {
                 failures[action] = status
             }
@@ -117,10 +118,14 @@ final class HotkeyCenter {
         return failures
     }
 
+    /// 当前已成功注册的快捷键（菜单打开期间由 MenuKeyWatcher 代为识别）。
+    private(set) var activeBindings: [KeyCombo: AppAction] = [:]
+
     func unregisterAll() {
         for reg in registrations.values {
             UnregisterEventHotKey(reg.ref)
         }
         registrations.removeAll()
+        activeBindings.removeAll()
     }
 }

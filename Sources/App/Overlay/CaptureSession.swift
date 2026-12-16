@@ -107,6 +107,16 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         refreshAll()
     }
 
+    /// 重新把键盘焦点交给鼠标所在屏幕的截图窗口（例如从菜单栏菜单里触发截图、菜单关闭之后）。
+    func refocus() {
+        guard !windows.isEmpty else { return }
+        let mouse = NSEvent.mouseLocation
+        let i = activeDisplay ?? windows.firstIndex { $0.frame.contains(mouse) } ?? 0
+        NSApp.activate()
+        windows[i].makeKeyAndOrderFront(nil)
+        windows[i].makeFirstResponder(views[i])
+    }
+
     func close() {
         hintTimer?.invalidate()
         for w in windows {

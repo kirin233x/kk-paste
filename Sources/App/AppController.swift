@@ -21,6 +21,8 @@ final class AppController {
     private var hotkeysIgnoredForApp = false
 
     private var hotkeyCenter: HotkeyCenter?
+    /// 当前生效的全局快捷键（菜单打开期间由菜单栏控制器代为识别）。
+    var activeHotkeyBindings: [KeyCombo: AppAction] { hotkeyCenter?.activeBindings ?? [:] }
     private var statusItem: StatusItemController?
     private var settingsWindow: SettingsWindowController?
     private var onboardingWindow: OnboardingWindowController?

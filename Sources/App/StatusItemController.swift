@@ -7,6 +7,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private unowned let app: AppController
     private let menu = NSMenu()
+    private lazy var keyWatcher = MenuKeyWatcher(
+        bindings: { [unowned self] in self.app.activeHotkeyBindings },
+        onAction: { [weak self] action in self?.performWhileMenuOpen(action) }
+    )
+    private var menuIsOpen = false
 
     init(app: AppController) {
         self.app = app
@@ -73,6 +78,41 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    // MARK: 菜单打开期间的快捷键
+
+    func menuWillOpen(_ menu: NSMenu) {
+        menuIsOpen = true
+        keyWatcher.start()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        menuIsOpen = false
+        keyWatcher.stop()
+        // 截图界面是在菜单还开着时出现的，菜单关闭后把键盘焦点交回截图界面
+        if let session = app.capture.session { session.refocus() }
+    }
+
+    /// 菜单开着时按下了全局快捷键：先执行动作（截图会先把带着菜单的屏幕画面冻结下来），
+    /// 截图界面出现后再关掉菜单；其他动作直接关菜单后执行。
+    private func performWhileMenuOpen(_ action: AppAction) {
+        guard menuIsOpen, app.router.canPerform(action) else { return }
+        app.router.perform(action)
+        guard app.capture.isActive else {
+            menu.cancelTracking()
+            return
+        }
+        let deadline = Date().addingTimeInterval(3)
+        func waitForSession() {
+            guard menuIsOpen else { return }
+            if app.capture.session != nil || !app.capture.isActive || Date() > deadline {
+                menu.cancelTracking()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { MainActor.assumeIsolated { waitForSession() } }
+        }
+        waitForSession()
     }
 
     // MARK: 菜单
