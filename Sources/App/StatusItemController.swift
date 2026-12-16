@@ -16,6 +16,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        applyClickBehavior()
     }
 
     func setIdleIcon() {
@@ -43,6 +44,34 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     var button: NSStatusBarButton? { statusItem.button }
+
+    // MARK: 点击行为
+
+    /// 左键单击：显示菜单（默认）或直接执行动作；右键 / ⌃ 单击始终显示菜单。
+    func applyClickBehavior() {
+        if app.settings.settings.advanced.leftClickAction != nil {
+            statusItem.menu = nil
+            statusItem.button?.target = self
+            statusItem.button?.action = #selector(buttonClicked)
+            statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        } else {
+            statusItem.button?.action = nil
+            statusItem.menu = menu
+        }
+    }
+
+    @objc private func buttonClicked() {
+        let event = NSApp.currentEvent
+        let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+            || app.statusMenuOverride != nil
+        if !wantsMenu, let action = app.settings.settings.advanced.leftClickAction, app.router.canPerform(action) {
+            app.router.perform(action)
+            return
+        }
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
 
     // MARK: 菜单
 

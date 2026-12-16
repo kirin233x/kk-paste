@@ -19,7 +19,7 @@ targets:
   KKCore:
     type: framework
     platform: macOS
-    sources: [Sources/KKCore]
+    sources: [Sources/KKCore, Sources/Shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.KKCore
@@ -31,6 +31,11 @@ targets:
     sources: [Sources/App]
     dependencies:
       - target: KKCore
+      - target: kkpaste-cli
+        embed: true
+        link: false
+        copy:
+          destination: executables
     settings:
       base:
         PRODUCT_NAME: kkpaste
@@ -38,6 +43,16 @@ targets:
         INFOPLIST_FILE: Resources/Info.plist
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+  kkpaste-cli:
+    type: tool
+    platform: macOS
+    # 直接编译共享的协议代码，CLI 不依赖任何框架，可以被软链接到任意位置运行
+    sources: [Sources/CLI, Sources/Shared]
+    settings:
+      base:
+        PRODUCT_NAME: kkpaste-cli
+        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.cli
+        SKIP_INSTALL: YES
   KKCoreTests:
     type: bundle.unit-test
     platform: macOS
@@ -53,6 +68,16 @@ schemes:
     build:
       targets:
         kkpaste: all
-        KKCoreTests: [test]
+        kkpaste-cli:
+    type: tool
+    platform: macOS
+    # 直接编译共享的协议代码，CLI 不依赖任何框架，可以被软链接到任意位置运行
+    sources: [Sources/CLI, Sources/Shared]
+    settings:
+      base:
+        PRODUCT_NAME: kkpaste-cli
+        PRODUCT_BUNDLE_IDENTIFIER: com.kk.snappin.cli
+        SKIP_INSTALL: YES
+  KKCoreTests: [test]
     test:
       targets: [KKCoreTests]

@@ -41,6 +41,18 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
     }
     /// 是否支持透明通道。
     public var supportsAlpha: Bool { self != .jpeg }
+
+    /// 由文件扩展名推断格式（不区分大小写）。
+    public init?(fileExtension ext: String) {
+        switch ext.lowercased() {
+        case "png": self = .png
+        case "jpg", "jpeg": self = .jpeg
+        case "tif", "tiff": self = .tiff
+        case "heic": self = .heic
+        case "gif": self = .gif
+        default: return nil
+        }
+    }
 }
 
 public struct OutputSettings: Codable, Equatable {

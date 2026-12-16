@@ -13,6 +13,11 @@ final class AppController {
     lazy var history = HistoryController(limit: settings.settings.history.limit)
     lazy var pins = PinManager(settings: settings, output: output)
     lazy var recording = RecordingController(settings: settings)
+    private var ipcServer: IPCServer?
+    private lazy var cliHandler = CLICommandHandler(app: self)
+    private var hotCorners: HotCornerMonitor?
+    /// 前台应用在忽略列表中时暂停全局快捷键。
+    private var hotkeysIgnoredForApp = false
 
     private var hotkeyCenter: HotkeyCenter?
     private var statusItem: StatusItemController?
@@ -29,6 +34,13 @@ final class AppController {
         configurePins()
         configureRecording()
         registerActions()
+        startIPC()
+        hotCorners = HotCornerMonitor(settings: settings.settings.advanced) { [weak self] action in
+            self?.router.perform(action)
+        }
+        hotCorners?.apply(settings.settings.advanced)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontAppChanged),
+                                                          name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         hotkeyCenter = HotkeyCenter { [weak self] action in
             self?.router.perform(action)
@@ -56,6 +68,7 @@ final class AppController {
 
     func stop() {
         hotkeyCenter?.unregisterAll()
+        stopIPC()
     }
 
     // MARK: - 截图
@@ -118,6 +131,37 @@ final class AppController {
         }
         capture.onResult = { [weak self] action, result in
             self?.handleCaptureResult(action, result)
+        }
+    }
+
+    private func startIPC() {
+        let server = IPCServer { [weak self] command, reply in
+            guard let self else { reply(.failure("kkpaste 正在退出")); return }
+            self.cliHandler.handle(command, reply: reply)
+        }
+        do {
+            try server.start()
+            ipcServer = server
+        } catch {
+            Log.app.error("IPC 启动失败：\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func stopIPC() {
+        ipcServer?.stop()
+        ipcServer = nil
+    }
+
+    @objc private func frontAppChanged() {
+        let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let ignore = settings.settings.advanced.ignoredBundleIDs.contains(id)
+        guard ignore != hotkeysIgnoredForApp else { return }
+        hotkeysIgnoredForApp = ignore
+        if ignore {
+            hotkeyCenter?.unregisterAll()
+            Log.hotkey.info("前台应用 \(id, privacy: .public) 在忽略列表中，暂停全局快捷键")
+        } else {
+            applyHotkeys()
         }
     }
 
@@ -331,7 +375,7 @@ final class AppController {
     // MARK: - 快捷键
 
     private func applyHotkeys() {
-        guard let center = hotkeyCenter, !hotkeysSuspended else { return }
+        guard let center = hotkeyCenter, !hotkeysSuspended, !hotkeysIgnoredForApp else { return }
         let handled = router.handledActions
         let bindings = settings.settings.hotkeys.resolved().filter { handled.contains($0.key) }
         let failures = center.update(bindings: bindings)
@@ -355,6 +399,11 @@ final class AppController {
     private func settingsDidChange(from old: AppSettings, to new: AppSettings) {
         if old.theme != new.theme { ThemeApplier.apply(new.theme) }
         if old.hotkeys != new.hotkeys { applyHotkeys() }
+        if old.advanced != new.advanced {
+            hotCorners?.apply(new.advanced)
+            statusItem?.applyClickBehavior()
+            if old.advanced.ignoredBundleIDs != new.advanced.ignoredBundleIDs { frontAppChanged() }
+        }
         if old.history.limit != new.history.limit { history.setLimit(new.history.limit) }
         if old.history.pinHistoryLimit != new.history.pinHistoryLimit { pins.history.setLimit(new.history.pinHistoryLimit) }
         if old.pin.joinAllSpaces != new.pin.joinAllSpaces {

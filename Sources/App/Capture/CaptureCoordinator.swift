@@ -13,6 +13,8 @@ final class CaptureCoordinator {
     /// 会话完成后的输出处理（M2 历史、M3 贴图等通过它接入）。
     var onResult: ((CaptureOutputAction, CaptureResult) -> Void)?
     /// 会话创建后、显示前的配置钩子（检测器、标注、历史回溯等），返回需要随会话存活的对象。
+    /// 一次性回调：本次会话结束（含取消）时调用，用于 CLI 的 --block。
+    var onSessionEnd: ((CaptureOutputAction, CaptureResult?) -> Void)?
     var configureSession: ((CaptureSession) -> [AnyObject])?
     private var attachments: [AnyObject] = []
 
@@ -166,6 +168,9 @@ final class CaptureCoordinator {
     }
 
     private func finish(_ action: CaptureOutputAction, _ result: CaptureResult?) {
+        let endHook = onSessionEnd
+        onSessionEnd = nil
+        defer { endHook?(action, result) }
         session?.close()
         session = nil
         attachments = []
