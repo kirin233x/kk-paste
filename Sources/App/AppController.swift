@@ -235,9 +235,9 @@ final class AppController {
                 self.statusMenuOverride = nil
             }
         }
-        recording.onFinished = { [weak self] url in
+        recording.onFinished = { [weak self] url, timeline in
             guard let self else { return }
-            VideoPreviewWindowController.show(url: url, settings: self.settings)
+            VideoPreviewWindowController.show(url: url, settings: self.settings, timeline: timeline)
         }
     }
 

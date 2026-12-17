@@ -309,6 +309,12 @@ struct RecordingPane: View {
                     Text("标准").tag(1.0)
                     Text("高清晰度").tag(1.6)
                 }
+                Toggle("演示录制（录完后编辑光标、点击与缩放）", isOn: model.binding(\.recording.studio))
+                if model.settings.recording.studio {
+                    Text("原视频不含光标和点击，轨迹仅在本次预览中有效。请在关闭前导出成片。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("录制屏幕时排除桌面图标", isOn: model.binding(\.recording.hideDesktop))
                 Toggle("录制鼠标指针", isOn: model.binding(\.recording.showsCursor))
                 Toggle("高亮鼠标点击", isOn: model.binding(\.recording.highlightClicks))
                 if model.settings.recording.highlightClicks {

@@ -77,6 +77,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     /// 视频帧像素 = (CG 全局点 - origin) * scale
     private var clickOrigin = CGPoint.zero
     private var clickScale: CGFloat = 1
+    private(set) var timeline = StudioTimeline()
+    private var lastClickTime: CFTimeInterval = 0
     private var clickOptions = RecordingSettings()
     private(set) var outputURL: URL?
     private var lastError: Error?
@@ -100,7 +102,17 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let display = content.displays.first(where: { $0.displayID == id }) else {
                 throw RecordingError.failed("找不到要录制的显示器")
             }
-            filter = SCContentFilter(display: display, excludingApplications: ownApp.map { [$0] } ?? [], exceptingWindows: [])
+            if settings.hideDesktop {
+                let hidden = content.windows.filter { w in
+                    let owner = w.owningApplication
+                    if owner?.processID == ProcessInfo.processInfo.processIdentifier { return true }
+                    let bundle = owner?.bundleIdentifier
+                    return (bundle == "com.apple.finder" && w.windowLayer < 0) || bundle == "com.apple.WidgetKit.WidgetHost"
+                }
+                filter = SCContentFilter(display: display, excludingWindows: hidden)
+            } else {
+                filter = SCContentFilter(display: display, excludingApplications: ownApp.map { [$0] } ?? [], exceptingWindows: [])
+            }
             let scale = CGFloat(filter.pointPixelScale)
             let full = CGRect(x: 0, y: 0, width: display.width, height: display.height)
             let r = (rect ?? full).intersection(full).integral
@@ -124,12 +136,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let width = Int(size.width), height = Int(size.height)
         clickScale *= settings.videoScale
         clickOptions = settings
+        timeline = StudioTimeline(replacesCursor: settings.studio && settings.showsCursor,
+                                  showClicks: settings.studio && settings.highlightClicks)
         config.width = width
         config.height = height
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(1, settings.fps)))
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
-        config.showsCursor = settings.showsCursor
+        config.showsCursor = settings.showsCursor && !settings.studio
         config.queueDepth = 6
         config.scalesToFit = settings.videoScale < 1
         if settings.captureSystemAudio {
@@ -206,7 +220,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             throw RecordingError.failed("无法开始录制：\(error.localizedDescription)")
         }
         self.stream = stream
-        if settings.highlightClicks {
+        if settings.highlightClicks || settings.studio {
             let tracker = ClickTracker()
             await MainActor.run { tracker.start() }
             clickTracker = tracker
@@ -214,7 +228,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func pause() { queue.async { self.clock.pause() } }
-    func resume() { queue.async { self.clock.resume() } }
+    func resume() { queue.async { self.lastClickTime = CACurrentMediaTime(); self.clock.resume() } }
 
     /// 有效录制时长（秒，不含暂停）。
     func elapsed() -> TimeInterval {
@@ -274,7 +288,26 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 sessionStartTime = mapped
             }
             if let tracker = clickTracker, let pixelBuffer = sampleBuffer.imageBuffer {
-                drawClicks(tracker.active(at: CACurrentMediaTime()), into: pixelBuffer)
+                let events = tracker.active(at: CACurrentMediaTime())
+                if clickOptions.studio {
+                    let time = mapped - sessionStartTime
+                    let width = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+                    let height = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+                    func relative(_ p: CGPoint) -> CGPoint {
+                        CGPoint(x: (p.x - clickOrigin.x) * clickScale / width, y: (p.y - clickOrigin.y) * clickScale / height)
+                    }
+                    for event in events where event.time > lastClickTime {
+                        lastClickTime = event.time
+                        if event.time >= startHostTime && !clock.isPaused {
+                            timeline.record(relative(event.point), at: time, clicked: true)
+                        }
+                    }
+                    if timeline.replacesCursor, let point = CGEvent(source: nil)?.location {
+                        timeline.record(relative(point), at: time, clicked: false)
+                    }
+                } else {
+                    drawClicks(events, into: pixelBuffer)
+                }
             }
             guard videoInput.isReadyForMoreMediaData, let retimed = retime(sampleBuffer, to: mapped) else { return }
             if !videoInput.append(retimed) { lastError = writer.error }

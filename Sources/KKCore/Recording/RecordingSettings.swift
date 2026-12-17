@@ -12,6 +12,8 @@ public struct RecordingSettings: Codable, Equatable {
     public var captureSystemAudio = false
     public var captureMicrophone = false
     public var showsCursor = true
+    public var studio = false
+    public var hideDesktop = false
     public var highlightClicks = true
     public var clickColor = RGBAColor(r: 255, g: 168, b: 0)
     public var clickRadius = 32
@@ -44,6 +46,7 @@ public struct RecordingSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case studio, hideDesktop
         case clickColor, clickRadius, clickFilled, clickAnimated, videoScale, bitrateFactor
         case fps, codec, captureSystemAudio, captureMicrophone, showsCursor, highlightClicks, countdownSeconds
         case saveDirectory, gifFPS, gifScale, preferGifski, closePreviewAfterExport
@@ -57,6 +60,8 @@ public struct RecordingSettings: Codable, Equatable {
         captureSystemAudio = c.value(.captureSystemAudio, default: d.captureSystemAudio)
         captureMicrophone = c.value(.captureMicrophone, default: d.captureMicrophone)
         showsCursor = c.value(.showsCursor, default: d.showsCursor)
+        studio = c.value(.studio, default: d.studio)
+        hideDesktop = c.value(.hideDesktop, default: d.hideDesktop)
         clickColor = c.value(.clickColor, default: d.clickColor)
         clickRadius = min(80, max(8, c.value(.clickRadius, default: d.clickRadius)))
         clickFilled = c.value(.clickFilled, default: d.clickFilled)

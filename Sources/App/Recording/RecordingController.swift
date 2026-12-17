@@ -16,7 +16,7 @@ final class RecordingController {
     private var starting = false
     /// 菜单栏状态更新：nil 表示恢复普通图标。
     var onStatus: ((elapsed: TimeInterval, paused: Bool)?) -> Void = { _ in }
-    var onFinished: ((URL) -> Void)?
+    var onFinished: ((URL, StudioTimeline) -> Void)?
 
     init(settings: SettingsModel) {
         self.settings = settings
@@ -178,7 +178,7 @@ final class RecordingController {
         Task { @MainActor in
             do {
                 let url = try await recorder.stop()
-                onFinished?(url)
+                onFinished?(url, recorder.timeline)
             } catch {
                 Alerts.show(title: "录屏失败", message: error.localizedDescription)
             }
@@ -201,7 +201,7 @@ final class RecordingController {
             // 尽量保存已录制的部分
             if let url = try? await recorder.stop() {
                 Alerts.show(title: "录制意外中止", message: "\(error.localizedDescription)\n已保存中止前录制的内容。")
-                onFinished?(url)
+                onFinished?(url, recorder.timeline)
             } else {
                 Alerts.show(title: "录制意外中止", message: error.localizedDescription)
             }

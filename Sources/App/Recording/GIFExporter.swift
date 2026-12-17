@@ -18,6 +18,7 @@ enum GIFExporter {
         var scale: Double
         var range: CMTimeRange
         var useGifski: Bool
+        var composition: AVVideoComposition? = nil
     }
 
     /// 视频的显示尺寸（像素，已应用旋转）。
@@ -30,8 +31,11 @@ enum GIFExporter {
         return CGSizeLike(w: abs(r.width), h: abs(r.height))
     }
 
-    static func outputSize(for asset: AVAsset, scale: Double) async throws -> (width: Int, height: Int) {
-        GIFPlanner.scaledSize(source: try await videoSize(for: asset), scale: scale)
+    static func outputSize(for asset: AVAsset, options: Options) async throws -> (width: Int, height: Int) {
+        if let size = options.composition?.renderSize {
+            return GIFPlanner.scaledSize(source: CGSizeLike(w: size.width, h: size.height), scale: options.scale)
+        }
+        return GIFPlanner.scaledSize(source: try await videoSize(for: asset), scale: options.scale)
     }
 
     private static func generator(for asset: AVAsset, size: (width: Int, height: Int), fps: Int) -> AVAssetImageGenerator {
@@ -47,10 +51,11 @@ enum GIFExporter {
 
     /// 编码少量采样帧估算体积（单帧 GIF 的大小 × 帧数，ImageIO 不做帧间差分，因此误差较小）。
     static func estimate(asset: AVAsset, options: Options) async throws -> Int {
-        let size = try await outputSize(for: asset, scale: options.scale)
+        let size = try await outputSize(for: asset, options: options)
         let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
         guard !times.isEmpty else { return 0 }
         let g = generator(for: asset, size: size, fps: options.fps)
+        g.videoComposition = options.composition
         let picks = [0, times.count / 4, times.count / 2, times.count * 3 / 4, times.count - 1]
         var seen = Set<Int>()
         var bytes: [Int] = []
@@ -74,10 +79,11 @@ enum GIFExporter {
     /// 导出 GIF。progress 在主线程回调（0...1）；通过 Task 取消。
     static func export(asset: AVAsset, options: Options, to url: URL,
                        progress: @escaping @MainActor (Double) -> Void) async throws {
-        let size = try await outputSize(for: asset, scale: options.scale)
+        let size = try await outputSize(for: asset, options: options)
         let times = GIFPlanner.sampleTimes(start: options.range.start.seconds, end: options.range.end.seconds, fps: options.fps)
         guard !times.isEmpty else { throw RecordingError.failed("选取的时间范围太短") }
         let g = generator(for: asset, size: size, fps: options.fps)
+        g.videoComposition = options.composition
 
         if options.useGifski {
             guard let gifski = gifskiPath else { throw RecordingError.failed("未找到 gifski（请先执行 brew install gifski）") }
