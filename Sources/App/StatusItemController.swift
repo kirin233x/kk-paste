@@ -151,6 +151,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         buildPinGroupMenu(menu)
         buildPinHistoryMenu(menu)
         menu.addItem(.separator())
+        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
+        menu.add("打开截图工程…") { [weak self] in
+            if let self { ShotProjectIO.open(in: self.app.pins) }
+        }
+        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }
         buildHistoryMenu(menu)
         addAction(menu, "全局取色器", .colorPicker)
         addAction(menu, "识别剪贴板图片中的文字", .ocrClipboardImage)

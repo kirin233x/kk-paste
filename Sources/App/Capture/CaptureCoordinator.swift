@@ -11,6 +11,7 @@ final class CaptureCoordinator {
     private var previousApp: NSRunningApplication?
 
     /// 会话完成后的输出处理（M2 历史、M3 贴图等通过它接入）。
+    var beforeCapture: (() -> Void)?
     var onResult: ((CaptureOutputAction, CaptureResult) -> Void)?
     /// 会话创建后、显示前的配置钩子（检测器、标注、历史回溯等），返回需要随会话存活的对象。
     /// 一次性回调：本次会话结束（含取消）时调用，用于 CLI 的 --block。
@@ -41,6 +42,7 @@ final class CaptureCoordinator {
 
     func start(_ mode: StartMode = .interactive, purpose: Purpose = .normal) {
         guard !isActive else { return }
+        beforeCapture?()
         self.purpose = purpose
         guard Permissions.ensureScreenRecording() else { return }
         starting = true
@@ -106,6 +108,7 @@ final class CaptureCoordinator {
     /// 或以冻结的当前屏幕作为底图（transparent=true，即在屏幕上直接涂画），预选整个屏幕。
     func startWhiteboard(transparent: Bool) {
         guard !isActive else { return }
+        beforeCapture?()
         purpose = .normal
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
@@ -159,6 +162,7 @@ final class CaptureCoordinator {
 
     /// 直接抓取并返回结果（不显示 overlay），用于 CLI / 重复上次区域静默截图等。
     func captureSilently(display id: UInt32?, pixelRect: CGRect?) async throws -> CaptureResult {
+        beforeCapture?()
         let displays = try await capturer.captureAllDisplays(showsCursor: settings.settings.capture.showsCursor)
         let frozen = displays.first { $0.info.id == id } ?? displays.first { $0.screen == NSScreen.main } ?? displays[0]
         let bounds = CGRect(origin: .zero, size: frozen.info.pixelSize)

@@ -25,8 +25,14 @@ final class CaptureAnnotation: AnnotationHost {
             self?.handleMouse(kind, p, display, event) ?? false
         }
         session.extraKeyHandler = { [weak self] event in self?.controller.keyDown(event) ?? false }
+        session.resultDocument = { [weak self] index, rect in
+            guard let self, index == self.display, !self.controller.isEmpty else { return nil }
+            return self.controller.doc.translated(by: CGVector(dx: -rect.minX, dy: -rect.minY))
+        }
         session.resultRenderer = { [weak self] display, rect in
-            guard let self, !self.controller.isEmpty, display == self.display else { return nil }
+            guard let self, display == self.display else { return nil }
+            self.controller.commitText()
+            guard !self.controller.isEmpty else { return nil }
             return self.controller.render(rect: rect)
         }
         session.onImageReplaced = { [weak self] index, image in

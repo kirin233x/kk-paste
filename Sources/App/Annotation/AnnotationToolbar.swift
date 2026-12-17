@@ -5,6 +5,7 @@ import KKCore
 @MainActor
 final class AnnotationToolbar: CaptureToolbar {
     struct Outputs {
+        var project: (() -> Void)?
         var pin: (() -> Void)?
         var ocr: (() -> Void)?
         var share: ((NSView) -> Void)?
@@ -61,7 +62,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func buildMainRow() {
         let tools: [AnnotationTool] = [.rect, .ellipse, .line, .polyline, .arrow, .pen, .marker, .mosaic, .blur,
-                                       .text, .counter, .magnifier, .eraser, .select]
+                                       .text, .counter, .magnifier, .spotlight, .eraser, .select]
         for tool in tools {
             let b = makeButton(tool.symbol, tool.title) { [weak self] in self?.toggleTool(tool) }
             b.setButtonType(.pushOnPushOff)
@@ -83,6 +84,9 @@ final class AnnotationToolbar: CaptureToolbar {
             let b = makeButton("square.and.arrow.up", "分享") { if let v = shareButton { share(v) } }
             shareButton = b
             mainRow.addArrangedSubview(b)
+        }
+        if let project = outputs.project {
+            mainRow.addArrangedSubview(makeButton("square.and.pencil", "保存可编辑工程…", project))
         }
         if let save = outputs.save { mainRow.addArrangedSubview(makeButton("square.and.arrow.down", "保存（⌘S）", save)) }
         if let cancel = outputs.cancel { mainRow.addArrangedSubview(makeButton("xmark", "关闭（Esc）", cancel)) }
@@ -134,7 +138,7 @@ final class AnnotationToolbar: CaptureToolbar {
             return
         }
         styleRow.isHidden = false
-        let usesColor = ![.mosaic, .blur, .eraser].contains(tool)
+        let usesColor = ![.mosaic, .blur, .eraser, .spotlight].contains(tool)
         if usesColor { addPalette(style) }
         switch tool {
         case .rect, .ellipse, .line, .polyline, .arrow, .pen:
@@ -143,6 +147,9 @@ final class AnnotationToolbar: CaptureToolbar {
             if tool == .rect || tool == .ellipse { addFillToggle(style) }
             if tool == .rect { addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v } }
             if tool == .arrow { addArrowControls(style) }
+        case .spotlight:
+            addSlider("暗度", value: style.dimming, range: 5...95) { s, v in s.dimming = v }
+            addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v }
         case .marker:
             addAreaShape(style)
             addSlider("粗细", value: style.lineWidth, range: 4...60) { s, v in s.lineWidth = v }

@@ -22,6 +22,11 @@ struct PinMenuBuilder {
         m.add(multi ? "导出所选 \(manager.selectedPins.count) 张…" : "保存…", key: "s", modifiers: .command) {
             manager.perform(.save, on: pin)
         }
+        m.add(multi ? "拼接所选贴图…" : "背景与拼图…") {
+            let images = (multi ? manager.selectedPins : [pin]).compactMap { $0.renderedImage() }
+            PhotoLayoutWindow.show(images, output: output, settings: manager.settingsModel)
+        }
+        m.add("保存可编辑工程…") { ShotProjectIO.save(pin: pin) }
         m.add("快速保存") {
             if let img = pin.renderedImage() { output.quickSave(img) }
         }

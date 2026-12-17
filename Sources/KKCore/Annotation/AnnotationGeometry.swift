@@ -128,7 +128,7 @@ public enum AnnotationGeometry {
         case .marker, .mosaic, .blur, .eraser:
             if a.style.areaShape == .freehand { return polylineHit(a.points, p, tol) }
             return base.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
-        case .text, .counter:
+        case .text, .counter, .spotlight:
             return base.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
         case .magnifier:
             guard a.points.count >= 3 else { return false }

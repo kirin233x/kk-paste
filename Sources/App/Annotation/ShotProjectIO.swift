@@ -1,0 +1,79 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+import KKCore
+
+@MainActor
+enum ShotProjectIO {
+    private static var type: UTType { UTType(filenameExtension: "kkshot") ?? .data }
+
+    static func save(pin: PinWindow) {
+        pin.annotation?.controller.commitText()
+        guard let image = pin.currentImage else { return }
+        let document = pin.annotation?.controller.doc ?? AnnotationDocument()
+        save(image, document: document, state: pin.state)
+    }
+
+    static func save(_ image: CGImage, document: AnnotationDocument, state: PinState = PinState()) {
+        NSApp.activate()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = "截图.kkshot"
+        panel.message = "工程包含未打码的底图和可移除的标注。对外分享请导出普通图片。"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard let png = ImageCodec.png(image) else { throw CocoaError(.fileWriteUnknown) }
+            let project = ShotProject(png: png, document: document, rotation: state.rotation, flipH: state.flipH,
+                                      flipV: state.flipV, grayscale: state.grayscale, invert: state.invert)
+            let data = try project.encode()
+            guard data.count <= 256_000_000, image.width <= 32000, image.height <= 32000,
+                  image.width * image.height <= 48_000_000 else { throw CocoaError(.fileReadTooLarge) }
+            try data.write(to: url, options: .atomic)
+        } catch { Alerts.show(title: "保存工程失败", message: error.localizedDescription) }
+    }
+
+    static func open(in pins: PinManager) {
+        NSApp.activate()
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [type]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= 256_000_000 else { throw CocoaError(.fileReadTooLarge) }
+            let file = try ShotProject.read(Data(contentsOf: url, options: .mappedIfSafe))
+            guard let source = CGImageSourceCreateWithData(file.png as CFData, nil),
+                  let identifier = CGImageSourceGetType(source), identifier as String == UTType.png.identifier,
+                  let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+                  (1...32000).contains(w), (1...32000).contains(h), w * h <= 48_000_000,
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
+            var state = PinState()
+            state.rotation = file.rotation
+            state.flipH = file.flipH
+            state.flipV = file.flipV
+            state.grayscale = file.grayscale
+            state.invert = file.invert
+            pins.edit(image, document: file.document, state: state)
+        } catch { Alerts.show(title: "无法打开截图工程", message: error.localizedDescription) }
+    }
+}
+
+extension PinManager {
+    func edit(_ image: CGImage, document: AnnotationDocument?, state: PinState = PinState(), editing: Bool = true) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        let size = CGSize(width: CGFloat(image.width) / screen.backingScaleFactor,
+                          height: CGFloat(image.height) / screen.backingScaleFactor)
+        let box = PinGeometry.rotatedBoundingSize(size, degrees: state.rotation)
+        var initial = state
+        initial.zoom = min(1, (area.width - 60) / box.width, (area.height - 180) / box.height)
+        let window = pin(.image(image, pointSize: size), state: initial)
+        let actual = window.frame.size
+        window.setFrameOrigin(NSPoint(x: area.midX - actual.width / 2, y: area.midY - actual.height / 2 + 40))
+        if editing {
+            annotate?(window)
+            if let document { window.annotation?.controller.replaceDocument(document) }
+        }
+    }
+}

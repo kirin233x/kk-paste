@@ -82,8 +82,8 @@ final class OutputController {
 
     /// 复制到剪贴板：按设置复制图像数据或复制为文件。
     @discardableResult
-    func copy(_ image: CGImage, appName: String = "", asFile: Bool? = nil) -> Bool {
-        let img = decorated(image)
+    func copy(_ image: CGImage, appName: String = "", asFile: Bool? = nil, decorate: Bool = true) -> Bool {
+        let img = decorate ? decorated(image) : image
         if asFile ?? output.copyAsFile {
             return copyAsFile(img, appName: appName)
         }
@@ -109,8 +109,8 @@ final class OutputController {
     }
 
     /// 弹出保存对话框。
-    func saveWithPanel(_ image: CGImage, appName: String = "") {
-        let img = decorated(image)
+    func saveWithPanel(_ image: CGImage, appName: String = "", decorate: Bool = true) {
+        let img = decorate ? decorated(image) : image
         NSApp.activate()
         let panel = NSSavePanel()
         let accessory = FormatAccessory(format: output.format)

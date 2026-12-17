@@ -218,6 +218,15 @@ struct OutputPane: View {
                 Toggle("每次截图自动保存到上述目录", isOn: model.binding(\.output.autoSave))
                 Toggle("复制时复制为文件（而不是图像数据）", isOn: model.binding(\.output.copyAsFile))
             }
+            Section("快捷预览") {
+                Toggle("截图复制后显示悬浮预览", isOn: model.binding(\.output.showPreview))
+                if model.settings.output.showPreview {
+                    Toggle("显示在屏幕左下角", isOn: model.binding(\.output.previewOnLeft))
+                    let seconds = model.settings.output.previewSeconds
+                    Stepper(seconds == 0 ? "手动关闭" : "\(seconds) 秒后关闭（悬停时暂停）",
+                            value: model.binding(\.output.previewSeconds), in: 0...60)
+                }
+            }
             Section("边框与阴影") {
                 Toggle("添加边框", isOn: model.binding(\.output.addBorder))
                 if model.settings.output.addBorder {

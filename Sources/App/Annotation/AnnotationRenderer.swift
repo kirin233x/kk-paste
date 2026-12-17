@@ -70,6 +70,12 @@ final class AnnotationRenderer {
         ctx.setLineJoin(.round)
         let dash = s.dash.pattern(lineWidth: lw)
         switch a.tool {
+        case .spotlight:
+            guard !a.twoPointRect.isEmpty else { return }
+            ctx.addRect(ctx.boundingBoxOfClipPath.union(a.twoPointRect).insetBy(dx: -1, dy: -1))
+            ctx.addPath(Self.roundedRect(a.twoPointRect, radius: CGFloat(s.cornerRadius)))
+            ctx.setFillColor(CGColor(gray: 0, alpha: CGFloat(s.dimming / 100)))
+            ctx.fillPath(using: .evenOdd)
         case .rect:
             let path = Self.roundedRect(a.twoPointRect, radius: CGFloat(s.cornerRadius))
             if let fill = s.fill {

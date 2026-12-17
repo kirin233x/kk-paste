@@ -9,6 +9,7 @@ final class AppController {
     let hotkeyStatus = HotkeyStatusModel()
     let router = ActionRouter()
     lazy var output = OutputController(settings: settings)
+    lazy var preview = QuickAccess(app: self)
     private let scroll = ScrollCapture()
     lazy var capture = CaptureCoordinator(settings: settings)
     lazy var history = HistoryController(limit: settings.settings.history.limit)
@@ -81,6 +82,7 @@ final class AppController {
     // MARK: - 截图
 
     private func configureCapture() {
+        capture.beforeCapture = { [weak self] in self?.preview.hide() }
         capture.configureSession = { [weak self] session in
             guard let self else { return [] }
             let features = SessionFeatures(session: session, history: self.history, capturer: self.capture.capturer,
@@ -89,6 +91,13 @@ final class AppController {
             var outs = AnnotationToolbar.Outputs()
             outs.copy = { [weak session] in session?.perform(.copy) }
             outs.save = { [weak session] in session?.perform(.save) }
+            outs.project = { [weak session] in
+                guard let session, let result = session.makeResult() else { NSSound.beep(); return }
+                session.cancel()
+                DispatchQueue.main.async {
+                    ShotProjectIO.save(result.original, document: result.annotations ?? AnnotationDocument())
+                }
+            }
             outs.pin = { [weak session] in session?.perform(.pin) }
             outs.cancel = { [weak session] in session?.cancel() }
             outs.ocr = { [weak session] in session?.perform(.ocr) }
@@ -251,6 +260,9 @@ final class AppController {
             let annotation = pin.annotation ?? PinAnnotation(pin: pin, settings: self.settings)
             pin.annotation = annotation
             var outs = AnnotationToolbar.Outputs()
+            outs.project = { [weak pin] in
+                if let pin { ShotProjectIO.save(pin: pin) }
+            }
             outs.copy = { [weak self, weak pin] in
                 guard let self, let img = pin?.renderedImage() else { return }
                 self.output.copy(img, appName: "")
@@ -274,7 +286,10 @@ final class AppController {
         history.add(result)
         output.autoSaveIfNeeded(result.image, appName: result.appName)
         switch action {
-        case .copy: output.copy(result.image, appName: result.appName)
+        case .copy:
+            let copied = output.copy(result.image, appName: result.appName)
+            if settings.settings.output.showPreview { preview.show(result) }
+            if !copied { Toast.show("未能复制截图，请从截图历史重试") }
         case .save: output.saveWithPanel(result.image, appName: result.appName)
         case .pin: pins.pin(result: result)
         case .cancel: break
@@ -451,6 +466,7 @@ final class AppController {
     }
 
     private func settingsDidChange(from old: AppSettings, to new: AppSettings) {
+        if !new.output.showPreview && old.output.showPreview { preview.hide() }
         if old.theme != new.theme { ThemeApplier.apply(new.theme) }
         if old.hotkeys != new.hotkeys { applyHotkeys() }
         if old.advanced != new.advanced {

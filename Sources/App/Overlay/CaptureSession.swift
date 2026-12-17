@@ -13,6 +13,7 @@ struct CaptureResult {
     var date = Date()
     /// 截图时的前台应用名（文件名模板 {app}）。
     var appName = ""
+    var annotations: AnnotationDocument?
 }
 
 enum CaptureOutputAction {
@@ -152,7 +153,8 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(image, radius: settings.cornerRadius) {
             image = rounded
         }
-        return CaptureResult(image: image, original: original, pixelRect: rect, display: frozen.info)
+        return CaptureResult(image: image, original: original, pixelRect: rect, display: frozen.info,
+                             annotations: resultDocument?(index, rect))
     }
 
     // MARK: - 选区
@@ -196,6 +198,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     /// 鼠标拦截（标注层优先处理），返回 true 表示已处理。
     var mouseInterceptor: ((MouseKind, CGPoint, Int, NSEvent) -> Bool)?
     /// 输出图渲染（含标注），参数为显示器索引与像素选区。
+    var resultDocument: ((Int, CGRect) -> AnnotationDocument?)?
     var resultRenderer: ((Int, CGRect) -> CGImage?)?
     /// 冻结画面被替换（F5 刷新、历史回溯）。
     var onImageReplaced: ((Int, CGImage) -> Void)?
