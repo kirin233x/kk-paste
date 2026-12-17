@@ -113,10 +113,18 @@ final class AppController {
                 session.cancel()
                 DispatchQueue.main.async { self.output.share(result.image, from: nil, at: anchor) }
             }
-            annotation.outputs = outs
-            annotation.attach()
-            if self.capture.isWhiteboard { annotation.selectTool(.pen) }
             let purpose = self.capture.purpose
+            if purpose == .scrollDown || purpose == .scrollRight {
+                // 首屏必须是未处理的原图。选择时仅显示基础操作，防止拼接时丢掉打码。
+                session.toolbarFactory = { [weak session] in
+                    guard let session else { return CaptureToolbar(frame: .zero) }
+                    return CaptureToolbar.basic(target: session, scrolling: true)
+                }
+            } else {
+                annotation.outputs = outs
+                annotation.attach()
+                if self.capture.isWhiteboard { annotation.selectTool(.pen) }
+            }
             if purpose == .colorPicker {
                 session.mouseInterceptor = { [weak session] kind, _, _, _ in
                     guard let session else { return false }
@@ -334,6 +342,17 @@ final class AppController {
         }
     }
 
+    private func captureIsolatedWindow() {
+        guard !capture.isActive, Permissions.ensureScreenRecording() else { return }
+        guard let target = WindowList.frontmostAppWindow() else { Toast.show("没有找到当前活动窗口"); return }
+        Task { @MainActor in
+            do {
+                let result = try await capture.capturer.isolatedWindow(target)
+                handleCaptureResult(.copy, result)
+            } catch { Alerts.show(title: "窗口截图失败", message: error.localizedDescription) }
+        }
+    }
+
     private func captureActiveWindow() {
         guard let w = WindowList.frontmostAppWindow() else {
             Toast.show("没有找到当前活动窗口")
@@ -363,6 +382,7 @@ final class AppController {
         r.register(.captureFullScreen) { [weak self] in self?.capture.start(.fullScreen) }
         r.register(.captureLastRegion) { [weak self] in self?.captureLastRegion() }
         r.register(.captureDelayed) { [weak self] in self?.captureDelayed() }
+        r.register(.captureIsolatedWindow) { [weak self] in self?.captureIsolatedWindow() }
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
         r.register(.scrollDown) { [weak self] in self?.startScroll(.scrollDown) }
         r.register(.scrollRight) { [weak self] in self?.startScroll(.scrollRight) }

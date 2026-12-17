@@ -9,7 +9,8 @@ final class ScrollStitcherTests: XCTestCase {
                                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         for i in 0..<320 {
-            let v = CGFloat(((i % period) * 73 + (i % period) * (i % period)) % 251) / 255
+            let k = i % period
+            let v = CGFloat((k * 73 + k * k) % 251) / 255
             c.setFillColor(CGColor(srgbRed: v, green: v, blue: v, alpha: 1))
             c.fill(horizontal ? CGRect(x: i, y: 0, width: 1, height: h) : CGRect(x: 0, y: i, width: w, height: 1))
         }

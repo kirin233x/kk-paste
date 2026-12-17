@@ -70,7 +70,8 @@ final class ScrollCapture: NSObject {
             defer { if self.panel === panel { busy = false } }
             do {
                 let full = try await capturer.capture(display: display, showsCursor: false, excludingOwnWindows: true)
-                guard self.panel === panel, let crop = full.cropping(to: region) else { return }
+                guard self.panel === panel else { return }
+                guard let crop = full.cropping(to: region) else { throw ScrollStitcher.Failure.size }
                 let next = try await Task.detached(priority: .userInitiated) {
                     var next = current
                     try next.append(crop)

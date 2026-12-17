@@ -13,13 +13,13 @@ enum RecognitionError: LocalizedError {
 /// Vision 文字识别（简体中文 + 英文）与条码识别。
 enum Recognizer {
     /// 识别文字，返回按阅读顺序排好的文本。
-    static func recognizeText(in image: CGImage) async throws -> String {
+    static func recognizeText(in image: CGImage, automatic: Bool = false) async throws -> String {
         try await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
-            request.recognitionLanguages = ["zh-Hans", "en-US"]
-            request.automaticallyDetectsLanguage = false
+            request.automaticallyDetectsLanguage = automatic
+            if !automatic { request.recognitionLanguages = ["zh-Hans", "en-US"] }
             let handler = VNImageRequestHandler(cgImage: image, options: [:])
             do {
                 try handler.perform([request])

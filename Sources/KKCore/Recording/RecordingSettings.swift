@@ -13,6 +13,17 @@ public struct RecordingSettings: Codable, Equatable {
     public var captureMicrophone = false
     public var showsCursor = true
     public var highlightClicks = true
+    public var clickColor = RGBAColor(r: 255, g: 168, b: 0)
+    public var clickRadius = 32
+    public var clickFilled = true
+    public var clickAnimated = true
+    public var videoScale: Double = 1
+    public var bitrateFactor: Double = 1
+
+    public func videoSize(_ native: CGSize) -> CGSize {
+        func even(_ value: CGFloat) -> Int { max(2, Int(value * videoScale) & ~1) }
+        return CGSize(width: even(native.width), height: even(native.height))
+    }
     public var countdownSeconds = 3
     /// 视频保存目录，空字符串表示 ~/Movies/kkpaste。
     public var saveDirectory = ""
@@ -33,6 +44,7 @@ public struct RecordingSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case clickColor, clickRadius, clickFilled, clickAnimated, videoScale, bitrateFactor
         case fps, codec, captureSystemAudio, captureMicrophone, showsCursor, highlightClicks, countdownSeconds
         case saveDirectory, gifFPS, gifScale, preferGifski, closePreviewAfterExport
     }
@@ -45,6 +57,14 @@ public struct RecordingSettings: Codable, Equatable {
         captureSystemAudio = c.value(.captureSystemAudio, default: d.captureSystemAudio)
         captureMicrophone = c.value(.captureMicrophone, default: d.captureMicrophone)
         showsCursor = c.value(.showsCursor, default: d.showsCursor)
+        clickColor = c.value(.clickColor, default: d.clickColor)
+        clickRadius = min(80, max(8, c.value(.clickRadius, default: d.clickRadius)))
+        clickFilled = c.value(.clickFilled, default: d.clickFilled)
+        clickAnimated = c.value(.clickAnimated, default: d.clickAnimated)
+        let scale = c.value(.videoScale, default: d.videoScale)
+        videoScale = [1.0, 0.75, 0.5].contains(scale) ? scale : 1
+        let factor = c.value(.bitrateFactor, default: d.bitrateFactor)
+        bitrateFactor = [0.6, 1.0, 1.6].contains(factor) ? factor : 1
         highlightClicks = c.value(.highlightClicks, default: d.highlightClicks)
         countdownSeconds = min(max(c.value(.countdownSeconds, default: d.countdownSeconds), 0), 10)
         saveDirectory = c.value(.saveDirectory, default: d.saveDirectory)

@@ -193,19 +193,18 @@ private struct LayoutEditor: View {
         for (image, frame) in zip(images, layout.frames) {
             let r = CGRect(x: frame.minX, y: size.height - frame.maxY, width: frame.width, height: frame.height)
             let shape = AnnotationRenderer.roundedRect(r, radius: CGFloat(options.radius))
+            ctx.saveGState()
             if options.shadow {
-                ctx.saveGState()
                 ctx.setShadow(offset: CGSize(width: 0, height: -8 * scale), blur: 24 * scale,
                               color: CGColor(gray: 0, alpha: 0.32))
-                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-                ctx.addPath(shape)
-                ctx.fillPath()
-                ctx.restoreGState()
+                ctx.beginTransparencyLayer(in: r, auxiliaryInfo: nil)
             }
             ctx.saveGState()
             ctx.addPath(shape)
             ctx.clip()
             ctx.draw(image, in: r)
+            ctx.restoreGState()
+            if options.shadow { ctx.endTransparencyLayer() }
             ctx.restoreGState()
         }
         return ctx.makeImage()

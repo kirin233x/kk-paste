@@ -50,6 +50,15 @@ final class CaptureWorkflowTests: XCTestCase {
         XCTAssertThrowsError(try ShotProject.read(Data()))
     }
 
+    func testRecordingScaleUsesEvenDimensions() throws {
+        let json = Data(#"{"videoScale":0.75,"clickRadius":999,"bitrateFactor":1.6}"#.utf8)
+        let options = try JSONDecoder().decode(RecordingSettings.self, from: json)
+        XCTAssertEqual(options.clickRadius, 80)
+        XCTAssertEqual(options.bitrateFactor, 1.6)
+        XCTAssertEqual(options.videoSize(CGSize(width: 1921, height: 1082)), CGSize(width: 1440, height: 810))
+        XCTAssertEqual(options.videoSize(CGSize(width: 2, height: 2)), CGSize(width: 2, height: 2))
+    }
+
     func testOldSettingsAndPreset() throws {
         var old = try JSONDecoder().decode(OutputSettings.self, from: Data(#"{"previewSeconds":500,"quality":78}"#.utf8))
         XCTAssertTrue(old.showPreview)

@@ -45,6 +45,37 @@ final class ScreenCapturer {
         return content
     }
 
+    /// 仅取目标窗口的合成层，去掉背景和系统阴影，输出设置仍可添加自定义阴影。
+    func isolatedWindow(_ snapshot: WindowSnapshot) async throws -> CaptureResult {
+        let content = try await shareableContent()
+        guard let window = content.windows.first(where: {
+            $0.windowID == snapshot.windowID && $0.owningApplication?.processID == snapshot.pid
+        }) else { throw CaptureError.failed("原窗口已关闭") }
+        let displays = NSScreen.screens.map(\.displayInfo)
+        let space = CoordinateSpace(displays: displays)
+        let center = space.appKitPoint(fromCG: CGPoint(x: window.frame.midX, y: window.frame.midY))
+        guard let info = displays.first(where: { $0.frame.contains(center) }) ?? displays.first else {
+            throw CaptureError.failed("找不到窗口所在的屏幕")
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = CGFloat(filter.pointPixelScale)
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((window.frame.width * scale).rounded()))
+        config.height = max(1, Int((window.frame.height * scale).rounded()))
+        config.ignoreShadowsSingleWindow = true
+        config.shouldBeOpaque = false
+        config.backgroundColor = CGColor(gray: 0, alpha: 0)
+        config.showsCursor = false
+        config.captureResolution = .best
+        config.colorSpaceName = CGColorSpace.sRGB
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let local = space.localRect(fromCG: window.frame, in: info)
+        let rect = PixelMath.pixelRect(fromLocal: local, scale: info.scale)
+        var result = CaptureResult(image: image, original: image, pixelRect: rect, display: info)
+        result.appName = snapshot.ownerName
+        return result
+    }
+
     /// 并行抓取所有显示器，每块屏按自身像素尺寸抓取，保证像素准确。
     func captureAllDisplays(showsCursor: Bool, excludingOwnWindows: Bool = false) async throws -> [FrozenDisplay] {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureError.noPermission }

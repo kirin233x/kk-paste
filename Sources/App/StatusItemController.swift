@@ -126,6 +126,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         addAction(menu, "截图", .captureScreen)
         addAction(menu, "截取全屏", .captureFullScreen)
         addAction(menu, "截取活动窗口", .captureActiveWindow)
+        addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow)
         addAction(menu, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
         addAction(menu, "指定尺寸截图…", .captureFixedSize)
         addAction(menu, "截取上一次的区域", .captureLastRegion)

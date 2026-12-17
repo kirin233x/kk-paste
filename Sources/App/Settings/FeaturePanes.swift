@@ -299,8 +299,25 @@ struct RecordingPane: View {
                 Picker("编码", selection: model.binding(\.recording.codec)) {
                     ForEach(VideoCodec.allCases) { Text($0.title).tag($0) }
                 }
+                Picker("视频分辨率", selection: model.binding(\.recording.videoScale)) {
+                    Text("原始分辨率").tag(1.0)
+                    Text("75%").tag(0.75)
+                    Text("50%").tag(0.5)
+                }
+                Picker("视频码率", selection: model.binding(\.recording.bitrateFactor)) {
+                    Text("节省空间").tag(0.6)
+                    Text("标准").tag(1.0)
+                    Text("高清晰度").tag(1.6)
+                }
                 Toggle("录制鼠标指针", isOn: model.binding(\.recording.showsCursor))
                 Toggle("高亮鼠标点击", isOn: model.binding(\.recording.highlightClicks))
+                if model.settings.recording.highlightClicks {
+                    ColorPicker("点击颜色", selection: colorBinding(model.binding(\.recording.clickColor)))
+                    Stepper("高亮半径：\(model.settings.recording.clickRadius) pt",
+                            value: model.binding(\.recording.clickRadius), in: 8...80, step: 2)
+                    Toggle("填充高亮圆圈", isOn: model.binding(\.recording.clickFilled))
+                    Toggle("扩散淡出动画", isOn: model.binding(\.recording.clickAnimated))
+                }
                 Stepper("开始前倒计时：\(model.settings.recording.countdownSeconds) 秒",
                         value: model.binding(\.recording.countdownSeconds), in: 0...10)
                 FolderField(path: model.binding(\.recording.saveDirectory), defaultPath: "~/Movies/kkpaste")

@@ -77,6 +77,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     /// 视频帧像素 = (CG 全局点 - origin) * scale
     private var clickOrigin = CGPoint.zero
     private var clickScale: CGFloat = 1
+    private var clickOptions = RecordingSettings()
     private(set) var outputURL: URL?
     private var lastError: Error?
     /// 录制意外中止（例如显示器断开、权限被撤销）时回调（主线程）。
@@ -119,7 +120,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             clickScale = scale
         }
         // H.264 / HEVC 要求偶数尺寸
-        let width = max(2, Int(pixelSize.width) & ~1), height = max(2, Int(pixelSize.height) & ~1)
+        let size = settings.videoSize(pixelSize)
+        let width = Int(size.width), height = Int(size.height)
+        clickScale *= settings.videoScale
+        clickOptions = settings
         config.width = width
         config.height = height
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(1, settings.fps)))
@@ -127,7 +131,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.colorSpaceName = CGColorSpace.sRGB
         config.showsCursor = settings.showsCursor
         config.queueDepth = 6
-        config.scalesToFit = false
+        config.scalesToFit = settings.videoScale < 1
         if settings.captureSystemAudio {
             config.capturesAudio = true
             config.excludesCurrentProcessAudio = true
@@ -157,7 +161,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(1_000_000, Int(bitrate)),
+                AVVideoAverageBitRateKey: max(1_000_000, Int(bitrate * settings.bitrateFactor)),
                 AVVideoExpectedSourceFrameRateKey: settings.fps,
                 AVVideoMaxKeyFrameIntervalKey: settings.fps * 2,
             ] as [String: Any],
@@ -327,11 +331,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             let progress = CGFloat((now - c.time) / ClickTracker.duration)
             let x = (c.point.x - clickOrigin.x) * clickScale
             let y = CGFloat(h) - (c.point.y - clickOrigin.y) * clickScale
-            let r = (10 + 22 * progress) * clickScale
-            let alpha = 0.85 * (1 - progress)
-            ctx.setFillColor(CGColor(red: 1, green: 0.8, blue: 0, alpha: alpha * 0.35))
-            ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            ctx.setStrokeColor(CGColor(red: 1, green: 0.6, blue: 0, alpha: alpha))
+            let t = min(1, max(0, progress))
+            let r = CGFloat(clickOptions.clickRadius) * clickScale * (clickOptions.clickAnimated ? 0.3 + 0.7 * t : 1)
+            let color = clickOptions.clickColor
+            let alpha = CGFloat(color.alphaComponent) * 0.85 * (clickOptions.clickAnimated ? 1 - t : 1)
+            if clickOptions.clickFilled {
+                ctx.setFillColor(color.cgColor.copy(alpha: alpha * 0.4) ?? color.cgColor)
+                ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            }
+            ctx.setStrokeColor(color.cgColor.copy(alpha: alpha) ?? color.cgColor)
             ctx.setLineWidth(3 * clickScale)
             ctx.strokeEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
         }
