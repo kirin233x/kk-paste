@@ -23,7 +23,7 @@ final class CaptureCoordinator {
     }
 
     var isActive: Bool { session != nil || starting }
-    enum Purpose { case normal, ocr, colorPicker, record }
+    enum Purpose { case normal, ocr, colorPicker, record, scrollDown, scrollRight }
     /// 当前会话的用途：普通截图、截图后识别文字、全局取色。
     private(set) var purpose: Purpose = .normal
     /// 当前（或即将显示的）会话是否为白板。
@@ -51,7 +51,7 @@ final class CaptureCoordinator {
         Task { @MainActor in
             defer { starting = false }
             do {
-                let displays = try await capturer.captureAllDisplays(showsCursor: captureSettings.showsCursor)
+                let displays = try await capturer.captureAllDisplays(showsCursor: purpose != .scrollDown && purpose != .scrollRight && captureSettings.showsCursor)
                 let t1 = CFAbsoluteTimeGetCurrent()
                 let session = CaptureSession(displays: displays, settings: captureSettings)
                 session.onFinish = { [weak self] action, result in self?.finish(action, result) }

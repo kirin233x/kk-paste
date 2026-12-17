@@ -9,6 +9,7 @@ final class AppController {
     let hotkeyStatus = HotkeyStatusModel()
     let router = ActionRouter()
     lazy var output = OutputController(settings: settings)
+    private let scroll = ScrollCapture()
     lazy var capture = CaptureCoordinator(settings: settings)
     lazy var history = HistoryController(limit: settings.settings.history.limit)
     lazy var pins = PinManager(settings: settings, output: output)
@@ -119,6 +120,10 @@ final class AppController {
                     return kind != .moved
                 }
                 DispatchQueue.main.async { [weak session] in session?.showHint("单击复制光标处颜色，Esc 退出") }
+            } else if purpose == .scrollDown || purpose == .scrollRight {
+                DispatchQueue.main.async { [weak session] in
+                    session?.showHint("只框选滚动内容，避开固定栏，按回车开始。请在拼完后标注")
+                }
             } else if purpose == .record {
                 DispatchQueue.main.async { [weak session] in session?.showHint("选择录制区域后按回车开始录制") }
             } else if purpose == .ocr {
@@ -158,7 +163,16 @@ final class AppController {
             return [features, annotation]
         }
         capture.onResult = { [weak self] action, result in
-            self?.handleCaptureResult(action, result)
+            guard let self else { return }
+            let purpose = self.capture.purpose
+            if action == .copy && (purpose == .scrollDown || purpose == .scrollRight) {
+                self.scroll.begin(result, axis: purpose == .scrollDown ? .down : .right)
+            } else {
+                self.handleCaptureResult(action, result)
+            }
+        }
+        scroll.onFinish = { [weak self] result in
+            self?.handleCaptureResult(.copy, result)
         }
     }
 
@@ -313,6 +327,10 @@ final class AppController {
         capture.start(.globalRect(w.frame))
     }
 
+    private func startScroll(_ purpose: CaptureCoordinator.Purpose) {
+        if scroll.active { scroll.append() } else { capture.start(.interactive, purpose: purpose) }
+    }
+
     private func captureFixedSize() {
         guard let (w, h) = SizePrompt.ask(presets: settings.settings.capture.sizePresets, addPreset: { [weak self] p in
             self?.settings.update { if !$0.capture.sizePresets.contains(p) { $0.capture.sizePresets.append(p) } }
@@ -331,6 +349,8 @@ final class AppController {
         r.register(.captureLastRegion) { [weak self] in self?.captureLastRegion() }
         r.register(.captureDelayed) { [weak self] in self?.captureDelayed() }
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
+        r.register(.scrollDown) { [weak self] in self?.startScroll(.scrollDown) }
+        r.register(.scrollRight) { [weak self] in self?.startScroll(.scrollRight) }
         r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
 
         r.register(.recordToggle) { [weak self] in

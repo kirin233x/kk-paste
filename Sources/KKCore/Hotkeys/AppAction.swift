@@ -59,12 +59,13 @@ public enum AppAction: String, CaseIterable, Codable, Identifiable {
     // 应用
     case openSettings
     case showOnboarding
+    case scrollDown, scrollRight
 
     public var id: String { rawValue }
 
     public var category: ActionCategory {
         switch self {
-        case .captureScreen, .captureLastRegion, .captureAndOCR, .captureActiveWindow, .captureFullScreen,
+        case .scrollDown, .scrollRight, .captureScreen, .captureLastRegion, .captureAndOCR, .captureActiveWindow, .captureFullScreen,
              .captureDelayed, .captureFixedSize, .whiteboard, .transparentWhiteboard:
             return .capture
         case .recordToggle, .recordPauseResume, .convertVideoToGIF:
@@ -90,6 +91,8 @@ public enum AppAction: String, CaseIterable, Codable, Identifiable {
         case .captureActiveWindow: return "截取当前活动窗口"
         case .captureFullScreen: return "截取全屏"
         case .captureDelayed: return "延时截图"
+        case .scrollDown: return "滚动截图（向下）"
+        case .scrollRight: return "滚动截图（向右）"
         case .captureFixedSize: return "指定尺寸截图"
         case .whiteboard: return "白板"
         case .transparentWhiteboard: return "透明白板"
@@ -133,6 +136,7 @@ public enum AppAction: String, CaseIterable, Codable, Identifiable {
         case .captureFixedSize, .transparentWhiteboard: return "M5"
         case .captureAndOCR, .colorPicker, .ocrClipboardImage, .decodeBarcodeInClipboard: return "M6"
         case .recordToggle, .recordPauseResume, .convertVideoToGIF: return "M7"
+        case .scrollDown, .scrollRight: return "M9"
         case .toggleHotCorners: return "M8"
         case .openSettings, .showOnboarding: return "M0"
         }

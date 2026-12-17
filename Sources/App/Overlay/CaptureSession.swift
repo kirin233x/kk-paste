@@ -149,7 +149,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         let frozen = displays[index]
         guard let original = frozen.image.cropping(to: rect) else { return nil }
         var image = resultRenderer?(index, rect) ?? original
-        if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(original, radius: settings.cornerRadius) {
+        if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(image, radius: settings.cornerRadius) {
             image = rounded
         }
         return CaptureResult(image: image, original: original, pixelRect: rect, display: frozen.info)

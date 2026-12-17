@@ -129,6 +129,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         addAction(menu, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
         addAction(menu, "指定尺寸截图…", .captureFixedSize)
         addAction(menu, "截取上一次的区域", .captureLastRegion)
+        menu.submenu("滚动截图") { sub in
+            addAction(sub, "向下滚动", .scrollDown)
+            addAction(sub, "向右滚动", .scrollRight)
+        }
         addAction(menu, "白板", .whiteboard)
         addAction(menu, "透明白板", .transparentWhiteboard)
         addAction(menu, "截图并识别文字", .captureAndOCR)
