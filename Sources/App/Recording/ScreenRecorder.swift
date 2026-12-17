@@ -67,6 +67,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var frameAdaptor: AVAssetWriterInputPixelBufferAdaptor?
+    private var lastScreen: CVPixelBuffer?
+    private var frameTimer: DispatchSourceTimer?
+    private var lastPTS = -Double.infinity
     private var audioInput: AVAssetWriterInput?
     private var micInput: AVAssetWriterInput?
     private var clock = PauseClock()
@@ -77,6 +81,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var overlay: PresentationOverlay?
     private var clickTracker: ClickTracker?
     /// 视频帧像素 = (CG 全局点 - origin) * scale
+    private var trackedWindow: CGWindowID?
+    private var nextPositionCheck: Double = 0
     private var clickOrigin = CGPoint.zero
     private var clickScale: CGFloat = 1
     private(set) var timeline = StudioTimeline()
@@ -108,13 +114,13 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 throw RecordingError.failed("找不到要录制的显示器")
             }
             if settings.hideDesktop {
-                let hidden = content.windows.filter { w in
-                    let owner = w.owningApplication
-                    if owner?.processID == ProcessInfo.processInfo.processIdentifier { return true }
-                    let bundle = owner?.bundleIdentifier
-                    return (bundle == "com.apple.finder" && w.windowLayer < 0) || bundle == "com.apple.WidgetKit.WidgetHost"
+                // 按应用排除自身，确保开录后才出现的控制条也不会进入画面。
+                let hidden = content.applications.filter {
+                    $0.processID == ProcessInfo.processInfo.processIdentifier ||
+                    $0.bundleIdentifier == "com.apple.finder" || $0.bundleIdentifier == "com.apple.WidgetKit.WidgetHost"
                 }
-                filter = SCContentFilter(display: display, excludingWindows: hidden)
+                let visible = content.windows.filter { $0.owningApplication?.bundleIdentifier == "com.apple.finder" && $0.windowLayer >= 0 }
+                filter = SCContentFilter(display: display, excludingApplications: hidden, exceptingWindows: visible)
             } else {
                 filter = SCContentFilter(display: display, excludingApplications: ownApp.map { [$0] } ?? [], exceptingWindows: [])
             }
@@ -133,6 +139,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             filter = SCContentFilter(desktopIndependentWindow: window)
             let scale = CGFloat(filter.pointPixelScale)
             pixelSize = CGSize(width: window.frame.width * scale, height: window.frame.height * scale)
+            trackedWindow = id
             clickOrigin = window.frame.origin
             clickScale = scale
         }
@@ -187,6 +194,13 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         ])
         video.expectsMediaDataInRealTime = true
         guard writer.canAdd(video) else { throw RecordingError.failed("编码器不支持当前视频参数（\(width)×\(height)）") }
+        if settings.camera || settings.showShortcuts || settings.studio {
+            frameAdaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+            ])
+        }
         writer.add(video)
         let audioSettings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -235,13 +249,13 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         if settings.highlightClicks || settings.studio {
             let tracker = ClickTracker()
             await MainActor.run { tracker.start() }
-            clickTracker = tracker
+            queue.sync { clickTracker = tracker }
         }
     }
 
     func pause() {
         overlay?.setPaused(true)
-        queue.async { self.clock.pause() }
+        queue.async { self.lastScreen = nil; self.clock.pause() }
     }
     func resume() {
         overlay?.setPaused(false)
@@ -255,10 +269,21 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func stop() async throws -> URL {
+    private func stopPresentation() async {
         await overlay?.stop()
-        if let tracker = clickTracker { await MainActor.run { tracker.stop() } }
-        clickTracker = nil
+        let tracker = queue.sync { () -> ClickTracker? in
+            lastPTS = .infinity
+            frameTimer?.cancel()
+            frameTimer = nil
+            lastScreen = nil
+            defer { clickTracker = nil }
+            return clickTracker
+        }
+        if let tracker { await MainActor.run { tracker.stop() } }
+    }
+
+    func stop() async throws -> URL {
+        await stopPresentation()
         if let stream { try? await stream.stopCapture() }
         stream = nil
         guard let writer, let url = outputURL else { throw RecordingError.failed("没有正在进行的录制") }
@@ -281,9 +306,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func cancel() async {
-        await overlay?.stop()
-        if let tracker = clickTracker { await MainActor.run { tracker.stop() } }
-        clickTracker = nil
+        await stopPresentation()
         if let stream { try? await stream.stopCapture() }
         stream = nil
         writer?.cancelWriting()
@@ -300,6 +323,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                   let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
                   let videoInput else { return }
             let pts = sampleBuffer.presentationTimeStamp.seconds
+            if !clickOptions.studio && clickOptions.highlightClicks { updateWindowPosition(at: pts) }
             guard let mapped = clock.map(pts) else { return }
             if !sessionStarted {
                 writer.startSession(atSourceTime: CMTime(seconds: mapped, preferredTimescale: 1_000_000_000))
@@ -307,26 +331,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 startHostTime = pts
                 sessionStartTime = mapped
             }
+            if let frameAdaptor, let pixelBuffer = sampleBuffer.imageBuffer {
+                lastScreen = pixelBuffer
+                if frameTimer == nil && lastPTS == -Double.infinity { startFrameTimer() }
+                appendFrame(pixelBuffer, using: frameAdaptor, at: mapped)
+                return
+            }
             if let pixelBuffer = sampleBuffer.imageBuffer {
-                let events = clickTracker?.active(at: CACurrentMediaTime()) ?? []
-                if clickOptions.studio {
-                    let time = mapped - sessionStartTime
-                    let width = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-                    let height = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-                    func relative(_ p: CGPoint) -> CGPoint {
-                        CGPoint(x: (p.x - clickOrigin.x) * clickScale / width, y: (p.y - clickOrigin.y) * clickScale / height)
-                    }
-                    for event in events where event.time > lastClickTime {
-                        lastClickTime = event.time
-                        if event.time >= startHostTime && !clock.isPaused {
-                            timeline.record(relative(event.point), at: time, clicked: true)
-                        }
-                    }
-                    if timeline.replacesCursor, let point = CGEvent(source: nil)?.location {
-                        timeline.record(relative(point), at: time, clicked: false)
-                    }
-                }
-                drawClicks(clickOptions.studio ? [] : events, into: pixelBuffer)
+                drawClicks(clickTracker?.active(at: CACurrentMediaTime()) ?? [], into: pixelBuffer)
             }
             guard videoInput.isReadyForMoreMediaData, let retimed = retime(sampleBuffer, to: mapped) else { return }
             if !videoInput.append(retimed) { lastError = writer.error }
@@ -335,6 +347,81 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         default:
             if #available(macOS 15.0, *), type == .microphone { append(sampleBuffer, to: micInput) }
         }
+    }
+
+    /// 静止桌面可能没有新的完整屏幕帧，摄像头、快捷键及演示光标仍需持续刷新。
+    /// 保留一帧干净的屏幕画面，在写入器的独立缓冲区上绘制叠层，避免残影。
+    private func startFrameTimer() {
+        let interval = 1.0 / Double(max(1, clickOptions.fps))
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in
+            guard let self, let frame = self.lastScreen, let adaptor = self.frameAdaptor,
+                  !self.clock.isPaused, !self.clock.awaitingResumeAnchor else { return }
+            let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds - self.clock.accumulatedPause
+            if now - self.lastPTS >= interval * 1.3 { self.appendFrame(frame, using: adaptor, at: now) }
+        }
+        frameTimer = timer
+        timer.resume()
+    }
+
+    private func updateWindowPosition(at time: Double) {
+        guard let id = trackedWindow, time >= nextPositionCheck else { return }
+        nextPositionCheck = time + 0.1
+        guard let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+              let entry = info.first, let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 0 else { return }
+        clickOrigin = rect.origin
+    }
+
+    private func appendFrame(_ pixelBuffer: CVPixelBuffer, using adaptor: AVAssetWriterInputPixelBufferAdaptor, at mapped: Double) {
+        guard mapped > lastPTS, adaptor.assetWriterInput.isReadyForMoreMediaData else { return }
+        let events = clickTracker?.active(at: CACurrentMediaTime()) ?? []
+        if clickOptions.studio {
+            updateWindowPosition(at: mapped + clock.accumulatedPause)
+            let time = mapped - sessionStartTime
+            let width = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+            let height = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+            func relative(_ p: CGPoint) -> CGPoint {
+                CGPoint(x: (p.x - clickOrigin.x) * clickScale / width, y: (p.y - clickOrigin.y) * clickScale / height)
+            }
+            for event in events where event.time > lastClickTime {
+                lastClickTime = event.time
+                if event.time >= startHostTime && !clock.isPaused {
+                    timeline.record(relative(event.point), at: time, clicked: true)
+                }
+            }
+            if timeline.replacesCursor, let point = CGEvent(source: nil)?.location {
+                timeline.record(relative(point), at: time, clicked: false)
+            }
+        }
+        let pts = CMTime(seconds: mapped, preferredTimescale: 1_000_000_000)
+        var output = pixelBuffer
+        if overlay != nil {
+            var copy: CVPixelBuffer?
+            guard let pool = adaptor.pixelBufferPool,
+                  CVPixelBufferPoolCreatePixelBuffer(nil, pool, &copy) == kCVReturnSuccess,
+                  let copy, Self.copyPixels(from: pixelBuffer, into: copy) else { return }
+            drawClicks(clickOptions.studio ? [] : events, into: copy)
+            output = copy
+        }
+        if adaptor.append(output, withPresentationTime: pts) { lastPTS = mapped }
+        else { lastError = writer?.error }
+    }
+
+    private static func copyPixels(from src: CVPixelBuffer, into dst: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetWidth(src) == CVPixelBufferGetWidth(dst),
+              CVPixelBufferGetHeight(src) == CVPixelBufferGetHeight(dst),
+              CVPixelBufferLockBaseAddress(src, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(src, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(dst, []) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(dst, []) }
+        guard let a = CVPixelBufferGetBaseAddress(src), let b = CVPixelBufferGetBaseAddress(dst) else { return false }
+        let srcStride = CVPixelBufferGetBytesPerRow(src), dstStride = CVPixelBufferGetBytesPerRow(dst)
+        for y in 0..<CVPixelBufferGetHeight(src) {
+            memcpy(b.advanced(by: y * dstStride), a.advanced(by: y * srcStride), CVPixelBufferGetWidth(src) * 4)
+        }
+        return true
     }
 
     private func append(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput?) {

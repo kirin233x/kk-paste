@@ -137,6 +137,7 @@ public struct AnnotationStyle: Codable, Equatable {
     public var bend: Double = 0
     public var arrowHead: ArrowHead = .filled
     public var arrowEnds: ArrowEnds = .end
+    public var alignMarker = true
     public var areaShape: AreaShape = .rect
     public var fontName: String = ""
     public var fontSize: Double = 20
@@ -162,6 +163,7 @@ public struct AnnotationStyle: Codable, Equatable {
         bend = min(1, max(-1, c.value(.bend, default: d.bend)))
         arrowHead = c.value(.arrowHead, default: d.arrowHead)
         arrowEnds = c.value(.arrowEnds, default: d.arrowEnds)
+        alignMarker = c.value(.alignMarker, default: d.alignMarker)
         areaShape = c.value(.areaShape, default: d.areaShape)
         fontName = c.value(.fontName, default: d.fontName)
         fontSize = c.value(.fontSize, default: d.fontSize)
@@ -176,7 +178,7 @@ public struct AnnotationStyle: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case color, lineWidth, fill, dash, cornerRadius, bend, arrowHead, arrowEnds, areaShape, fontName, fontSize
+        case color, lineWidth, fill, dash, cornerRadius, bend, arrowHead, arrowEnds, alignMarker, areaShape, fontName, fontSize
         case textStrokeColor, textStrokeWidth, textBackground, mosaicBlock, blurRadius, counterStyle, magnification, dimming
     }
 

@@ -22,7 +22,7 @@ public struct HistorySettings: Codable, Equatable {
 }
 
 public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
-    case png, jpeg, tiff, heic, gif
+    case png, jpeg, tiff, heic, gif, webp
     public var id: String { rawValue }
     public var fileExtension: String {
         switch self {
@@ -30,6 +30,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case .jpeg: return "jpg"
         case .tiff: return "tiff"
         case .heic: return "heic"
+        case .webp: return "webp"
         case .gif: return "gif"
         }
     }
@@ -39,6 +40,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case .jpeg: return "JPEG"
         case .tiff: return "TIFF"
         case .heic: return "HEIC"
+        case .webp: return "WebP（静态）"
         case .gif: return "GIF（静态）"
         }
     }
@@ -52,6 +54,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case "jpg", "jpeg": self = .jpeg
         case "tif", "tiff": self = .tiff
         case "heic": self = .heic
+        case "webp": self = .webp
         case "gif": self = .gif
         default: return nil
         }

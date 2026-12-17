@@ -199,9 +199,9 @@ struct OutputPane: View {
         Form {
             Section("保存") {
                 Picker("格式", selection: model.binding(\.output.format)) {
-                    ForEach(ImageFormat.allCases) { Text($0.title).tag($0) }
+                    ForEach(ImageFormat.allCases.filter { OutputController.isWritable($0) || $0 == model.settings.output.format }) { Text($0.title).tag($0) }
                 }
-                if model.settings.output.format == .jpeg || model.settings.output.format == .heic {
+                if [.jpeg, .heic, .webp].contains(model.settings.output.format) {
                     HStack {
                         Text("质量")
                         Slider(value: model.doubleBinding(\.output.quality), in: 10...100, step: 1)

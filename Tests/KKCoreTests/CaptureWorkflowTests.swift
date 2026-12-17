@@ -2,6 +2,16 @@ import XCTest
 import KKCore
 
 final class CaptureWorkflowTests: XCTestCase {
+    func testHighlighterPrefersNearestLineAndRejectsNoise() {
+        var rows = Array(repeating: 0, count: 60)
+        for i in 4..<15 { rows[i] = 7 }
+        for i in 24..<42 { rows[i] = 5 }
+        rows[29] = 0
+        XCTAssertEqual(Highlighter.line(in: rows, near: 28, tolerance: 12), 24..<42)
+        XCTAssertNil(Highlighter.line(in: Array(repeating: 4, count: 60), near: 28, tolerance: 12))
+        XCTAssertEqual(ImageFormat(fileExtension: "WEBP"), .webp)
+    }
+
     func testCurvedArrowTracksItsVisiblePath() {
         var style = AnnotationStyle()
         style.bend = 0.5

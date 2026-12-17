@@ -369,6 +369,10 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         switch drag {
         case .creating(var a, _):
             guard isMeaningful(a) else { return }
+            if a.tool == .marker, a.style.alignMarker, !event.modifierFlags.contains(.option),
+               let image = renderer.baseImage, let host {
+                a = Highlighter.aligned(a, image: image, bounds: host.annotationBounds)
+            }
             if a.tool == .magnifier { a.points[2] = magnifierTarget(for: a) }
             let before = doc
             doc.items.append(a)

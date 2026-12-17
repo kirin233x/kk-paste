@@ -363,9 +363,16 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
                 setBusy(false)
             }
             do {
-                try? FileManager.default.removeItem(at: dest)
-                try await GIFExporter.export(asset: asset, options: o, to: dest) { [weak self] p in
+                let temporary = dest.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).gif")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try await GIFExporter.export(asset: asset, options: o, to: temporary) { [weak self] p in
                     self?.progress.doubleValue = p
+                }
+                try Task.checkCancellation()
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    _ = try FileManager.default.replaceItemAt(dest, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: dest)
                 }
                 try done(dest)
             } catch is CancellationError {

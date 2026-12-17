@@ -87,7 +87,7 @@ public enum CLIParser {
           --region x,y,w,h        截取指定区域（显示器内的 point 坐标，不显示截图界面）
           --display N             显示器序号（从 1 开始），默认鼠标所在屏幕
           --delay 秒              延时
-          -o, --output 文件       保存到文件（格式由扩展名决定：png/jpg/tiff/heic/gif）
+          -o, --output 文件       保存到文件（格式由扩展名决定：png/jpg/tiff/heic/gif/webp）
           --clipboard             复制到剪贴板（未指定 -o / --pin 时默认复制）
           --pin                   截图后贴到屏幕上
           --block                 交互截图时等待完成后再返回

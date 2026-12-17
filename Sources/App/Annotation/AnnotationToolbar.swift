@@ -153,6 +153,15 @@ final class AnnotationToolbar: CaptureToolbar {
             addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v }
         case .marker:
             addAreaShape(style)
+            if style.areaShape == .freehand {
+                let check = NSButton(checkboxWithTitle: "吸附文字行", target: nil, action: nil)
+                check.controlSize = .small
+                check.state = style.alignMarker ? .on : .off
+                let (target, action) = styleAction { $0.alignMarker.toggle() }
+                check.target = target
+                check.action = action
+                styleRow.addArrangedSubview(check)
+            }
             addSlider("粗细", value: style.lineWidth, range: 4...60) { s, v in s.lineWidth = v }
         case .mosaic:
             addAreaShape(style)
@@ -186,7 +195,7 @@ final class AnnotationToolbar: CaptureToolbar {
         [tool?.rawValue ?? "-", s.areaShape.rawValue, s.fill == nil ? "nofill" : "fill",
          s.textStrokeWidth > 0 ? "stroke" : "nostroke", s.textBackground == nil ? "nobg" : "bg",
          "\(s.color.r),\(s.color.g),\(s.color.b)", s.dash.rawValue, s.arrowHead.rawValue, s.arrowEnds.rawValue,
-         s.counterStyle.rawValue, s.fontName, "\(paletteCount)"].joined(separator: "|")
+         s.counterStyle.rawValue, s.alignMarker ? "align" : "free", s.fontName, "\(paletteCount)"].joined(separator: "|")
     }
 
     private func updatePresetDots(_ style: AnnotationStyle) {
