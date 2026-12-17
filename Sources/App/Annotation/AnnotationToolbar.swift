@@ -62,7 +62,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func buildMainRow() {
         let tools: [AnnotationTool] = [.rect, .ellipse, .line, .polyline, .arrow, .pen, .marker, .mosaic, .blur,
-                                       .text, .counter, .magnifier, .spotlight, .eraser, .select]
+                                       .text, .counter, .magnifier, .spotlight, .blackout, .eraser, .select]
         for tool in tools {
             let b = makeButton(tool.symbol, tool.title) { [weak self] in self?.toggleTool(tool) }
             b.setButtonType(.pushOnPushOff)
@@ -131,7 +131,7 @@ final class AnnotationToolbar: CaptureToolbar {
         styleRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         presetDots.removeAll()
         actionTargets.removeAll { ($0 as? BlockTarget)?.isStyle == true }
-        guard let tool = target else {
+        guard let tool = target, tool != .blackout else {
             styleRow.isHidden = true
             needsLayout = true
             onLayoutChange?()
@@ -147,6 +147,7 @@ final class AnnotationToolbar: CaptureToolbar {
             if tool == .rect || tool == .ellipse { addFillToggle(style) }
             if tool == .rect { addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v } }
             if tool == .arrow { addArrowControls(style) }
+        case .blackout: break
         case .spotlight:
             addSlider("暗度", value: style.dimming, range: 5...95) { s, v in s.dimming = v }
             addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v }
@@ -355,6 +356,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func addArrowControls(_ style: AnnotationStyle) {
         addPopup(Array(ArrowHead.allCases), selected: style.arrowHead, title: { $0.title }) { s, v in s.arrowHead = v }
+        addSlider("弯曲", value: style.bend, range: -1...1) { s, v in s.bend = abs(v) < 0.05 ? 0 : v }
         addPopup(Array(ArrowEnds.allCases), selected: style.arrowEnds, title: { $0.title }) { s, v in s.arrowEnds = v }
     }
 

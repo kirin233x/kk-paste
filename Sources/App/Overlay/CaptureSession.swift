@@ -374,6 +374,11 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         shiftTapCandidate = false
         let combo = KeyCombo(event: event)
         if let extra = extraKeyHandler, extra(event) { return true }
+        if combo.modifiers == .shift, let command = keymap.command(for: KeyCombo(keyCode: combo.keyCode)),
+           command == .confirm, keymap.command(for: combo) == nil {
+            perform(.confirm, isRepeat: event.isARepeat)
+            return true
+        }
         guard let command = keymap.command(for: combo) else { return false }
         perform(command, isRepeat: event.isARepeat)
         return true

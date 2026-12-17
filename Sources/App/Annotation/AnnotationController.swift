@@ -341,7 +341,10 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             }
             drag = .creating(a, start: start)
         case .moving(let start, let originals):
-            let d = CGVector(dx: p.x - start.x, dy: p.y - start.y)
+            var d = CGVector(dx: p.x - start.x, dy: p.y - start.y)
+            if shift {
+                if abs(d.dx) > abs(d.dy) { d.dy = 0 } else { d.dx = 0 }
+            }
             for (id, orig) in originals {
                 doc.update(id) { $0 = AnnotationGeometry.move(orig, by: d) }
             }
@@ -427,6 +430,30 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         changed()
     }
 
+    /// 使用应用内对象剪贴板，不把可编辑的文字或标注对象发到系统剪贴板。
+    private static var objectClipboard: [Annotation] = []
+
+    private func pasteObjects(_ objects: [Annotation]) {
+        guard !objects.isEmpty else { return }
+        let area = host?.annotationBounds ?? .zero
+        let bounds = objects.reduce(CGRect.null) { $0.union(AnnotationGeometry.baseBounds($1, textSize: AnnotationRenderer.sizeHint($1))) }
+        let step = 12 * (host?.pixelsPerPoint ?? 1)
+        let dx = area.contains(bounds.offsetBy(dx: step, dy: 0)) ? step : area.midX - bounds.midX
+        let dy = area.contains(bounds.offsetBy(dx: 0, dy: step)) ? step : area.midY - bounds.midY
+        let copies = objects.map { original -> Annotation in
+            var copy = AnnotationGeometry.move(original, by: CGVector(dx: dx, dy: dy))
+            copy.id = UUID()
+            return copy
+        }
+        selection = Set(copies.map(\.id))
+        mutate { document in
+            for var item in copies {
+                if item.tool == .counter { item.counterValue = document.nextCounter; document.nextCounter += 1 }
+                document.items.append(item)
+            }
+        }
+    }
+
     // MARK: 键盘
 
     /// 返回 true 表示已处理。
@@ -436,6 +463,19 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         let code = UInt32(event.keyCode)
         if polyline != nil && (code == KeyCodes.returnKey || code == KeyCodes.escape || code == 76) {
             finishPolyline()
+            return true
+        }
+        if mods == .command && code == 2 && !selection.isEmpty {
+            pasteObjects(doc.items.filter { selection.contains($0.id) })
+            return true
+        }
+        // 保留原有 ⌘C 整图复制和 ⌘V 贴图工作流。
+        if mods == [.command, .option] && code == 8 && !selection.isEmpty {
+            Self.objectClipboard = doc.items.filter { selection.contains($0.id) }
+            return true
+        }
+        if mods == [.command, .option] && code == 9 && !Self.objectClipboard.isEmpty {
+            pasteObjects(Self.objectClipboard)
             return true
         }
         if mods == .command && code == 6 { return performUndo() || true }

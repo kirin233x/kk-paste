@@ -227,6 +227,12 @@ struct OutputPane: View {
                             value: model.binding(\.output.previewSeconds), in: 0...60)
                 }
             }
+            Section("自动排版") {
+                Toggle("复制和保存截图时应用排版预设", isOn: model.binding(\.output.applyLayout))
+                    .disabled(model.settings.output.layoutPreset == nil)
+                Text("先在「背景与拼图」保存预设。确认截图时按住 Shift 可跳过一次。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("边框与阴影") {
                 Toggle("添加边框", isOn: model.binding(\.output.addBorder))
                 if model.settings.output.addBorder {
@@ -327,6 +333,26 @@ struct RecordingPane: View {
                 Stepper("开始前倒计时：\(model.settings.recording.countdownSeconds) 秒",
                         value: model.binding(\.recording.countdownSeconds), in: 0...10)
                 FolderField(path: model.binding(\.recording.saveDirectory), defaultPath: "~/Movies/kkpaste")
+            }
+            Section("演示叠层（直接写入视频）") {
+                Toggle("摄像头画中画", isOn: model.binding(\.recording.camera))
+                if model.settings.recording.camera {
+                    Picker("位置", selection: model.binding(\.recording.cameraCorner)) {
+                        Text("左下").tag(0)
+                        Text("右下").tag(1)
+                        Text("左上").tag(2)
+                        Text("右上").tag(3)
+                    }
+                    Picker("形状", selection: model.binding(\.recording.cameraShape)) {
+                        Text("圆形").tag(0)
+                        Text("方形").tag(1)
+                        Text("矩形").tag(2)
+                    }
+                    Stepper("高度为短边的 \(model.settings.recording.cameraPercent)%",
+                            value: model.binding(\.recording.cameraPercent), in: 10...45)
+                }
+                Toggle("显示 ⌘ 或 ⌃ 组合快捷键", isOn: model.binding(\.recording.showShortcuts))
+                Text("需辅助功能权限。仅显示组合键，不展示普通文字输入。").font(.caption).foregroundStyle(.secondary)
             }
             Section("声音") {
                 Toggle("录制系统声音", isOn: model.binding(\.recording.captureSystemAudio))

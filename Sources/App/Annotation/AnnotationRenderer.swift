@@ -70,6 +70,9 @@ final class AnnotationRenderer {
         ctx.setLineJoin(.round)
         let dash = s.dash.pattern(lineWidth: lw)
         switch a.tool {
+        case .blackout:
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.fill(a.twoPointRect.integral)
         case .spotlight:
             guard !a.twoPointRect.isEmpty else { return }
             ctx.addRect(ctx.boundingBoxOfClipPath.union(a.twoPointRect).insetBy(dx: -1, dy: -1))
@@ -172,6 +175,18 @@ final class AnnotationRenderer {
         let ux = (p1.x - p0.x) / len, uy = (p1.y - p0.y) / len
         let atEnd = s.arrowEnds != .start, atStart = s.arrowEnds != .end
         let inset = s.arrowHead == .filled ? head * 0.6 : 0
+        if let c = AnnotationGeometry.arrowControl(a) {
+            let first = atan2(c.y - p0.y, c.x - p0.x)
+            let last = atan2(p1.y - c.y, p1.x - c.x)
+            ctx.setLineDash(phase: 0, lengths: dash)
+            ctx.move(to: CGPoint(x: p0.x + (atStart ? inset * cos(first) : 0), y: p0.y + (atStart ? inset * sin(first) : 0)))
+            ctx.addQuadCurve(to: CGPoint(x: p1.x - (atEnd ? inset * cos(last) : 0), y: p1.y - (atEnd ? inset * sin(last) : 0)), control: c)
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            if atEnd { drawHead(tip: p1, dirX: cos(last), dirY: sin(last), size: head, style: s, ctx: ctx) }
+            if atStart { drawHead(tip: p0, dirX: -cos(first), dirY: -sin(first), size: head, style: s, ctx: ctx) }
+            return
+        }
         if atEnd { p1 = CGPoint(x: p1.x - ux * inset, y: p1.y - uy * inset) }
         if atStart { p0 = CGPoint(x: p0.x + ux * inset, y: p0.y + uy * inset) }
         ctx.setLineDash(phase: 0, lengths: dash)

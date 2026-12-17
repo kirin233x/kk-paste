@@ -42,8 +42,12 @@ final class QuickAccess {
         p.isReleasedWhenClosed = false
         let view = PreviewCard(image: result.image, action: { [weak self] action in
             guard let self else { return }
-            self.hide()
+            if action != .copy || !NSEvent.modifierFlags.contains(.option) { self.hide() }
             switch action {
+            case .resize: ImageActions.resize(result.image, output: self.app.output)
+            case .retina: ImageActions.resize(result.image, output: self.app.output, scale: 1 / max(1, result.display.scale))
+            case .printPages: ImageActions.printPages(result.image)
+            case .barcode: RecognitionRunner.barcodes(result.image)
             case .close: break
             case .copy: self.app.output.copy(result.image, appName: result.appName)
             case .save: self.app.output.saveWithPanel(result.image, appName: result.appName)
@@ -86,9 +90,14 @@ final class QuickAccess {
 private struct PreviewCard: View {
     enum Action: String, CaseIterable {
         case copy = "复制", save = "另存为", edit = "继续标注", layout = "背景与拼图"
+        case resize = "调整像素尺寸并复制…", retina = "按 1× 复制", printPages = "分页打印…", barcode = "识别二维码或条码"
         case pin = "贴到屏幕", ocr = "识别文字", share = "分享", close = "关闭"
         var icon: String {
             switch self {
+            case .resize: return "arrow.up.left.and.arrow.down.right"
+            case .retina: return "1.circle"
+            case .printPages: return "printer"
+            case .barcode: return "qrcode.viewfinder"
             case .copy: return "doc.on.doc"
             case .save: return "square.and.arrow.down"
             case .edit: return "pencil.tip"
@@ -125,11 +134,16 @@ private struct PreviewCard: View {
                 .resizable().scaledToFit().frame(width: 252, height: 122)
                 .contentShape(Rectangle()).onDrag(drag)
             HStack(spacing: 9) {
-                ForEach(Action.allCases.dropLast(), id: \.self) { item in button(item) }
+                ForEach([Action.copy, .save, .edit, .layout, .pin, .ocr, .share], id: \.self) { item in button(item) }
             }
         }
         .padding(.horizontal, 12).frame(width: 280, height: 210)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .contextMenu {
+            ForEach([Action.resize, .retina, .barcode, .printPages], id: \.self) { item in
+                Button(item.rawValue) { action(item) }
+            }
+        }
         .onHover(perform: hover)
     }
 }

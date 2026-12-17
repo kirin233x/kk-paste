@@ -455,6 +455,14 @@ final class PinView: NSView {
         }
     }
 
+    override func otherMouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 2, let pin = window_, let manager = pin.manager else {
+            super.otherMouseDown(with: event)
+            return
+        }
+        manager.close(pin, record: true)
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         guard let pin = window_, let manager = pin.manager else { return }
         let menu = manager.contextMenu(for: pin)

@@ -152,7 +152,20 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         buildPinGroupMenu(menu)
         buildPinHistoryMenu(menu)
         menu.addItem(.separator())
+        menu.add("管理截图历史…") { [weak self] in
+            if let self { HistoryBrowser.show(app: self.app) }
+        }
+        addAction(menu, "标注最近截图", .annotateLastCapture)
         menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
+        menu.add("打开剪贴板视频…") { [weak self] in
+            guard let self else { return }
+            let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            guard let url = urls?.first, ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) else {
+                Toast.show("请先在 Finder 中复制一个视频文件")
+                return
+            }
+            VideoPreviewWindowController.show(url: url, settings: self.app.settings)
+        }
         menu.add("打开截图工程…") { [weak self] in
             if let self { ShotProjectIO.open(in: self.app.pins) }
         }
@@ -202,6 +215,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 sub.add("清空截图历史") { [weak self] in
                     if Alerts.confirm(title: "清空截图历史？", message: "将删除磁盘上保存的全部历史截图。", confirm: "清空") {
                         self?.app.history.store.removeAll()
+                        NotificationCenter.default.post(name: .kkHistoryDidChange, object: nil)
                     }
                 }
             }

@@ -1,4 +1,5 @@
 import AVFoundation
+import ApplicationServices
 import AppKit
 import CoreMedia
 import KKCore
@@ -73,6 +74,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var startHostTime: Double = 0
     private var sessionStartTime: Double = 0
     private var lastAudioTime: [ObjectIdentifier: Double] = [:]
+    private var overlay: PresentationOverlay?
     private var clickTracker: ClickTracker?
     /// 视频帧像素 = (CG 全局点 - origin) * scale
     private var clickOrigin = CGPoint.zero
@@ -86,6 +88,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     var onError: ((Error) -> Void)?
 
     func start(target: RecordTarget, settings: RecordingSettings, to url: URL, microphone: Bool) async throws {
+        if settings.showShortcuts && !AXIsProcessTrusted() {
+            throw RecordingError.failed("显示组合快捷键需要辅助功能权限，请授权或关闭该选项。")
+        }
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -213,8 +218,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             if wantsMic, #available(macOS 15.0, *) {
                 try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue)
             }
+            if settings.camera || settings.showShortcuts {
+                let layer = PresentationOverlay(settings: settings)
+                overlay = layer
+                try await layer.startCamera()
+                await layer.startShortcuts()
+            }
             try await stream.startCapture()
         } catch {
+            await overlay?.stop()
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: url)
             throw RecordingError.failed("无法开始录制：\(error.localizedDescription)")
@@ -227,8 +239,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    func pause() { queue.async { self.clock.pause() } }
-    func resume() { queue.async { self.lastClickTime = CACurrentMediaTime(); self.clock.resume() } }
+    func pause() {
+        overlay?.setPaused(true)
+        queue.async { self.clock.pause() }
+    }
+    func resume() {
+        overlay?.setPaused(false)
+        queue.async { self.lastClickTime = CACurrentMediaTime(); self.clock.resume() }
+    }
 
     /// 有效录制时长（秒，不含暂停）。
     func elapsed() -> TimeInterval {
@@ -238,6 +256,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stop() async throws -> URL {
+        await overlay?.stop()
         if let tracker = clickTracker { await MainActor.run { tracker.stop() } }
         clickTracker = nil
         if let stream { try? await stream.stopCapture() }
@@ -262,6 +281,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func cancel() async {
+        await overlay?.stop()
         if let tracker = clickTracker { await MainActor.run { tracker.stop() } }
         clickTracker = nil
         if let stream { try? await stream.stopCapture() }
@@ -287,8 +307,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 startHostTime = pts
                 sessionStartTime = mapped
             }
-            if let tracker = clickTracker, let pixelBuffer = sampleBuffer.imageBuffer {
-                let events = tracker.active(at: CACurrentMediaTime())
+            if let pixelBuffer = sampleBuffer.imageBuffer {
+                let events = clickTracker?.active(at: CACurrentMediaTime()) ?? []
                 if clickOptions.studio {
                     let time = mapped - sessionStartTime
                     let width = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
@@ -305,9 +325,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                     if timeline.replacesCursor, let point = CGEvent(source: nil)?.location {
                         timeline.record(relative(point), at: time, clicked: false)
                     }
-                } else {
-                    drawClicks(events, into: pixelBuffer)
                 }
+                drawClicks(clickOptions.studio ? [] : events, into: pixelBuffer)
             }
             guard videoInput.isReadyForMoreMediaData, let retimed = retime(sampleBuffer, to: mapped) else { return }
             if !videoInput.append(retimed) { lastError = writer.error }
@@ -349,7 +368,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func drawClicks(_ clicks: [ClickTracker.Click], into buffer: CVPixelBuffer) {
-        guard !clicks.isEmpty else { return }
+        guard overlay != nil || !clicks.isEmpty else { return }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
@@ -359,6 +378,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return }
+        overlay?.draw(in: ctx, size: CGSize(width: w, height: h))
         let now = CACurrentMediaTime()
         for c in clicks {
             let progress = CGFloat((now - c.time) / ClickTracker.duration)

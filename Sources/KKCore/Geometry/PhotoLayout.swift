@@ -18,7 +18,7 @@ public struct PhotoLayout {
 
     public let size: CGSize
     public let frames: [CGRect] // 左上原点
-    public static let ratios = [(0, 0), (16, 9), (4, 3), (1, 1), (9, 16)]
+    public static let ratios = [(0, 0), (16, 9), (4, 3), (1, 1), (9, 16), (5, 4)]
 
     public init?(_ sizes: [CGSize], options o: Options) {
         guard !sizes.isEmpty, sizes.count <= 32, (0...512).contains(o.padding),

@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSCameraUsageDescription</key>
+	<string>仅在开启摄像头画中画时，kkpaste 会将摄像头画面合成到本次录屏。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>kkpaste 在录屏时录制麦克风声音需要使用麦克风。</string>
 </dict>

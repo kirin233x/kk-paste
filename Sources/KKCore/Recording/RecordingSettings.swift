@@ -12,6 +12,11 @@ public struct RecordingSettings: Codable, Equatable {
     public var captureSystemAudio = false
     public var captureMicrophone = false
     public var showsCursor = true
+    public var camera = false
+    public var cameraCorner = 1
+    public var cameraShape = 0
+    public var cameraPercent = 22
+    public var showShortcuts = false
     public var studio = false
     public var hideDesktop = false
     public var highlightClicks = true
@@ -46,6 +51,7 @@ public struct RecordingSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case camera, cameraCorner, cameraShape, cameraPercent, showShortcuts
         case studio, hideDesktop
         case clickColor, clickRadius, clickFilled, clickAnimated, videoScale, bitrateFactor
         case fps, codec, captureSystemAudio, captureMicrophone, showsCursor, highlightClicks, countdownSeconds
@@ -60,6 +66,11 @@ public struct RecordingSettings: Codable, Equatable {
         captureSystemAudio = c.value(.captureSystemAudio, default: d.captureSystemAudio)
         captureMicrophone = c.value(.captureMicrophone, default: d.captureMicrophone)
         showsCursor = c.value(.showsCursor, default: d.showsCursor)
+        camera = c.value(.camera, default: d.camera)
+        cameraCorner = min(3, max(0, c.value(.cameraCorner, default: d.cameraCorner)))
+        cameraShape = min(2, max(0, c.value(.cameraShape, default: d.cameraShape)))
+        cameraPercent = min(45, max(10, c.value(.cameraPercent, default: d.cameraPercent)))
+        showShortcuts = c.value(.showShortcuts, default: d.showShortcuts)
         studio = c.value(.studio, default: d.studio)
         hideDesktop = c.value(.hideDesktop, default: d.hideDesktop)
         clickColor = c.value(.clickColor, default: d.clickColor)

@@ -4,11 +4,12 @@ import Foundation
 public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
     case select
     case rect, ellipse, line, polyline, arrow, pen, marker
-    case mosaic, blur, text, eraser, counter, magnifier, spotlight
+    case mosaic, blur, text, eraser, counter, magnifier, spotlight, blackout
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .blackout: return "纯黑遮盖"
         case .spotlight: return "聚光灯"
         case .select: return "选择"
         case .rect: return "矩形"
@@ -29,6 +30,7 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
 
     public var symbol: String {
         switch self {
+        case .blackout: return "rectangle.fill"
         case .spotlight: return "lightbulb"
         case .select: return "cursorarrow"
         case .rect: return "rectangle"
@@ -53,7 +55,7 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
     public var supportsAreaShape: Bool { [.marker, .mosaic, .blur, .eraser].contains(self) }
     /// 叠加在已有内容上使用的工具：在已有标注上按下时新建，而不是去拖动那个标注。
     /// 橡皮擦、马赛克、模糊、荧光笔、画笔本来就是要盖在别的东西上画的。
-    public var drawsOverExisting: Bool { [.pen, .marker, .mosaic, .blur, .eraser, .spotlight].contains(self) }
+    public var drawsOverExisting: Bool { [.pen, .marker, .mosaic, .blur, .eraser, .spotlight, .blackout].contains(self) }
 }
 
 public enum DashStyle: String, Codable, CaseIterable, Identifiable {
@@ -132,6 +134,7 @@ public struct AnnotationStyle: Codable, Equatable {
     public var fill: RGBAColor?
     public var dash: DashStyle = .solid
     public var cornerRadius: Double = 0
+    public var bend: Double = 0
     public var arrowHead: ArrowHead = .filled
     public var arrowEnds: ArrowEnds = .end
     public var areaShape: AreaShape = .rect
@@ -156,6 +159,7 @@ public struct AnnotationStyle: Codable, Equatable {
         fill = c.value(.fill, default: d.fill)
         dash = c.value(.dash, default: d.dash)
         cornerRadius = c.value(.cornerRadius, default: d.cornerRadius)
+        bend = min(1, max(-1, c.value(.bend, default: d.bend)))
         arrowHead = c.value(.arrowHead, default: d.arrowHead)
         arrowEnds = c.value(.arrowEnds, default: d.arrowEnds)
         areaShape = c.value(.areaShape, default: d.areaShape)
@@ -172,7 +176,7 @@ public struct AnnotationStyle: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case color, lineWidth, fill, dash, cornerRadius, arrowHead, arrowEnds, areaShape, fontName, fontSize
+        case color, lineWidth, fill, dash, cornerRadius, bend, arrowHead, arrowEnds, areaShape, fontName, fontSize
         case textStrokeColor, textStrokeWidth, textBackground, mosaicBlock, blurRadius, counterStyle, magnification, dimming
     }
 

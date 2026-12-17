@@ -27,6 +27,12 @@ struct PinMenuBuilder {
             PhotoLayoutWindow.show(images, output: output, settings: manager.settingsModel)
         }
         m.add("保存可编辑工程…") { ShotProjectIO.save(pin: pin) }
+        m.add("调整像素尺寸并复制…") {
+            if let img = pin.renderedImage() { ImageActions.resize(img, output: output) }
+        }
+        m.add("分页打印…") {
+            if let img = pin.renderedImage() { ImageActions.printPages(img) }
+        }
         m.add("快速保存") {
             if let img = pin.renderedImage() { output.quickSave(img) }
         }

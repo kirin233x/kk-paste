@@ -161,6 +161,14 @@ private struct LayoutEditor: View {
     }
 
     private func render(_ layout: PhotoLayout, preview: Bool) -> CGImage? {
+        LayoutRenderer.render(layout, images: images, options: options, backdrop: backdrop, preview: preview)
+    }
+}
+
+@MainActor
+enum LayoutRenderer {
+    static func render(_ layout: PhotoLayout, images: [CGImage], options: PhotoLayout.Options,
+                       backdrop: CGImage? = nil, preview: Bool = false) -> CGImage? {
         let size = layout.size
         let scale = preview ? min(1, 912 / size.width, 708 / size.height) : 1
         guard let ctx = ImageEffects.makeContext(width: Int(ceil(size.width * scale)),

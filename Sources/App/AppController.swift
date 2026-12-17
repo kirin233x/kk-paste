@@ -89,7 +89,12 @@ final class AppController {
                                            settings: self.settings.settings.capture)
             let annotation = CaptureAnnotation(session: session, settings: self.settings)
             var outs = AnnotationToolbar.Outputs()
-            outs.copy = { [weak session] in session?.perform(.copy) }
+            outs.copy = { [weak self, weak session] in
+                if NSEvent.modifierFlags.contains(.option), let result = session?.makeResult() {
+                    self?.output.copy(result.image)
+                    session?.showHint("已复制，可继续标注")
+                } else { session?.perform(.copy) }
+            }
             outs.save = { [weak session] in session?.perform(.save) }
             outs.project = { [weak session] in
                 guard let session, let result = session.makeResult() else { NSSound.beep(); return }
@@ -290,7 +295,16 @@ final class AppController {
         }
     }
 
-    func handleCaptureResult(_ action: CaptureOutputAction, _ result: CaptureResult) {
+    func handleCaptureResult(_ action: CaptureOutputAction, _ input: CaptureResult) {
+        var result = input
+        if action != .pin, settings.settings.output.applyLayout, !NSEvent.modifierFlags.contains(.shift),
+           let preset = settings.settings.output.layoutPreset {
+            let size = CGSize(width: input.image.width, height: input.image.height)
+            if let layout = PhotoLayout([size], options: preset),
+               let image = LayoutRenderer.render(layout, images: [input.image], options: preset) {
+                result.image = image
+            } else { Toast.show("超出画布上限，本次使用原图") }
+        }
         history.add(result)
         output.autoSaveIfNeeded(result.image, appName: result.appName)
         switch action {
@@ -440,6 +454,11 @@ final class AppController {
         }
         for (i, a) in pinActions.enumerated() {
             r.register(a) { [weak self] in self?.pinHistory(at: i) }
+        }
+        r.register(.annotateLastCapture) { [weak self] in
+            guard let self, let image = self.history.image(at: 0) else { Toast.show("暂无截图历史"); return }
+            self.preview.hide()
+            self.pins.edit(image, document: nil)
         }
         r.register(.quickSaveLastCapture) { [weak self] in
             guard let self, let img = self.history.image(at: 0) else {

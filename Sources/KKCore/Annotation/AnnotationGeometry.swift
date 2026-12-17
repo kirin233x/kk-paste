@@ -32,9 +32,28 @@ public enum AnnotationGeometry {
 
     // MARK: 外接矩形
 
+    /// 曲线控制点沿箭头法线偏移，命中测试与绘制共用。
+    public static func arrowControl(_ a: Annotation) -> CGPoint? {
+        guard a.tool == .arrow, a.points.count == 2, abs(a.style.bend) > 0.001 else { return nil }
+        let p = a.points[0], q = a.points[1], k = CGFloat(a.style.bend)
+        return CGPoint(x: (p.x + q.x) / 2 - (q.y - p.y) * k, y: (p.y + q.y) / 2 + (q.x - p.x) * k)
+    }
+
+    private static func arrowCurve(_ a: Annotation) -> [CGPoint] {
+        guard let c = arrowControl(a) else { return a.points }
+        let p = a.points[0], q = a.points[1]
+        return (0...48).map { i in
+            let t = CGFloat(i) / 48, u = 1 - t
+            let x = u * u * p.x + 2 * t * u * c.x + t * t * q.x
+            let y = u * u * p.y + 2 * t * u * c.y + t * t * q.y
+            return CGPoint(x: x, y: y)
+        }
+    }
+
     /// 未旋转的几何外接矩形（不含线宽）。文本、序号需要外部提供尺寸。
     public static func baseBounds(_ a: Annotation, textSize: CGSize = .zero) -> CGRect {
         switch a.tool {
+        case .arrow: return pointsBounds(arrowCurve(a))
         case .text:
             let p = a.points.first ?? .zero
             return CGRect(origin: p, size: textSize)
@@ -123,12 +142,13 @@ public enum AnnotationGeometry {
             let innerRx = max(0.1, rx - tol), innerRy = max(0.1, ry - tol)
             let inner = pow(nx / innerRx, 2) + pow(ny / innerRy, 2) < 1
             return outer && !inner
-        case .line, .arrow, .polyline, .pen:
+        case .arrow: return polylineHit(arrowCurve(a), p, tol)
+        case .line, .polyline, .pen:
             return polylineHit(a.points, p, tol)
         case .marker, .mosaic, .blur, .eraser:
             if a.style.areaShape == .freehand { return polylineHit(a.points, p, tol) }
             return base.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
-        case .text, .counter, .spotlight:
+        case .text, .counter, .spotlight, .blackout:
             return base.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
         case .magnifier:
             guard a.points.count >= 3 else { return false }

@@ -66,6 +66,7 @@ public struct OutputSettings: Codable, Equatable {
     /// 快速保存 / 自动保存目录（空表示 ~/Pictures/kkpaste）。
     public var saveDirectory: String = ""
     public var autoSave: Bool = false
+    public var applyLayout = false
     public var layoutPreset: PhotoLayout.Options?
     public var showPreview = true
     public var previewOnLeft = false
@@ -89,6 +90,7 @@ public struct OutputSettings: Codable, Equatable {
         quality = min(100, max(1, c.value(.quality, default: d.quality)))
         fileNameTemplate = c.value(.fileNameTemplate, default: d.fileNameTemplate)
         saveDirectory = c.value(.saveDirectory, default: d.saveDirectory)
+        applyLayout = c.value(.applyLayout, default: d.applyLayout)
         layoutPreset = c.value(.layoutPreset, default: d.layoutPreset)
         showPreview = c.value(.showPreview, default: d.showPreview)
         previewOnLeft = c.value(.previewOnLeft, default: d.previewOnLeft)
@@ -105,7 +107,7 @@ public struct OutputSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case format, quality, fileNameTemplate, saveDirectory, autoSave, copyAsFile, counter
-        case showPreview, previewOnLeft, previewSeconds, layoutPreset
+        case showPreview, previewOnLeft, previewSeconds, layoutPreset, applyLayout
         case addBorder, border, addShadow, shadow, customCommands
     }
 

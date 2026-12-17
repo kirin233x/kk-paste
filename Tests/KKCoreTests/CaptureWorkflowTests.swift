@@ -2,6 +2,25 @@ import XCTest
 import KKCore
 
 final class CaptureWorkflowTests: XCTestCase {
+    func testCurvedArrowTracksItsVisiblePath() {
+        var style = AnnotationStyle()
+        style.bend = 0.5
+        let a = Annotation(tool: .arrow, style: style, points: [.zero, CGPoint(x: 100, y: 0)])
+        XCTAssertEqual(AnnotationGeometry.arrowControl(a), CGPoint(x: 50, y: 50))
+        XCTAssertTrue(AnnotationGeometry.hitTest(a, point: CGPoint(x: 50, y: 25), tolerance: 1))
+        XCTAssertFalse(AnnotationGeometry.hitTest(a, point: CGPoint(x: 50, y: 0), tolerance: 1))
+    }
+
+    func testCameraAndShortcutDefaults() throws {
+        let defaults = try JSONDecoder().decode(RecordingSettings.self, from: Data("{}".utf8))
+        XCTAssertFalse(defaults.camera)
+        XCTAssertFalse(defaults.showShortcuts)
+        XCTAssertFalse(defaults.studio)
+        let bad = try JSONDecoder().decode(RecordingSettings.self, from: Data(#"{"cameraCorner":9,"cameraPercent":-5}"#.utf8))
+        XCTAssertEqual(bad.cameraCorner, 3)
+        XCTAssertEqual(bad.cameraPercent, 10)
+    }
+
     func testLayoutRetainsPixelsAndExactRatio() throws {
         let sizes = [CGSize(width: 102, height: 57), CGSize(width: 84, height: 98)]
         for horizontal in [true, false] {
