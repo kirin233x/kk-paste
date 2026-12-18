@@ -11,25 +11,32 @@ public struct ScrollStitcher {
             case .size: return "选区尺寸不同或小于 64 × 64 像素"
             case .unchanged: return "画面没有变化，请继续滚动"
             case .mismatch: return "未找到相同内容，请回滚一些，待页面停稳后重试"
-            case .limit: return "已达长图尺寸上限，请完成本次截图"
+            case .limit: return "图片超过 PNG 格式的尺寸范围"
             case .memory: return "无法创建图片，请减小选区"
             }
         }
     }
 
     public let axis: Axis
-    private var strips: [CGImage] = []
+    private var strips: [ScrollPixels] = []
+    private var tail: CGImage?
     private var previous: [UInt8] = []
     private var width = 0, height = 0
     public private(set) var length = 0
-    public var count: Int { strips.count }
+    public var count: Int { tail == nil ? 0 : strips.count + 1 }
+    public var outputWidth: Int { axis == .down ? width : length }
+    public var outputHeight: Int { axis == .down ? length : height }
+    // 仅决定是否绕过整图位图、历史双份编码及 TIFF 剪贴板，不限制继续拼接。
+    public var needsFileExport: Bool {
+        max(outputWidth, outputHeight) > 32_000 || outputWidth * outputHeight > 48_000_000
+    }
 
     public init(axis: Axis) { self.axis = axis }
 
     private static func bitmap(_ w: Int, _ h: Int) throws -> CGContext {
-        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure.memory }
+                                      bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure.memory }
         return context
     }
 
@@ -37,25 +44,26 @@ public struct ScrollStitcher {
         let w = image.width, h = image.height
         guard min(w, h) >= 64, count == 0 || (width == w && height == h) else { throw Failure.size }
         let n = axis == .down ? h : w, cross = axis == .down ? w : h
-        guard n <= 32000, cross <= 32000, n * cross <= 48_000_000 else { throw Failure.limit }
+        guard cross <= Int32.max, n <= Int32.max else { throw Failure.limit }
         let sample = try signature(image)
         let match = count == 0 ? (delta: n, seam: 0) : try Self.shift(previous, sample, rows: n)
         let delta = match.delta
-        guard length + delta <= 32000, (length + delta) * cross <= 48_000_000 else { throw Failure.limit }
+        guard length + delta <= Int32.max else { throw Failure.limit }
 
         // 接缝在新帧的 seam、旧帧的 seam + delta。只替换上一条带的末尾，
         // 小步滚动时也不回退到已确认的接缝之前。所有拷贝成功后才提交状态。
         var seam = match.seam
-        var prefix: CGImage?
-        if let tail = strips.last {
+        var prefix: ScrollPixels?
+        if let tail {
             let size = axis == .down ? tail.height : tail.width
             seam = max(seam, n - size - delta + 1)
             let keep = size - (n - seam - delta)
-            if keep < size { prefix = try copy(tail, from: 0, length: keep) }
+            let fixed = keep < size ? try copy(tail, from: 0, length: keep) : tail
+            prefix = try pixels(fixed, spill: length * cross > 8_000_000)
         }
         let strip = try copy(image, from: seam, length: n - seam)
-        if let prefix { strips[strips.count - 1] = prefix }
-        strips.append(strip)
+        if let prefix { strips.append(prefix) }
+        tail = strip
         width = w
         height = h
         length += delta
@@ -73,16 +81,40 @@ public struct ScrollStitcher {
         return strip
     }
 
-    public func render() throws -> CGImage {
-        guard count > 0 else { throw Failure.size }
-        let ctx = try Self.bitmap(axis == .down ? width : length, axis == .down ? length : height)
+    private func pixels(_ image: CGImage, spill: Bool) throws -> ScrollPixels {
+        guard let data = image.dataProvider?.data else { throw Failure.memory }
+        return try ScrollPixels(width: image.width, height: image.height, bytes: data as Data, spill: spill)
+    }
+
+    public func exportPNG(to url: URL) throws {
+        guard let tail else { throw Failure.size }
+        let all = strips + [try pixels(tail, spill: false)]
+        try ScrollPNG.write(all, vertical: axis == .down, to: url)
+    }
+
+    // 文件预览只取开头一段，所有复制和拖出操作仍使用完整 PNG。
+    public func render(preview: Bool = false) throws -> CGImage {
+        guard let tail else { throw Failure.size }
+        guard preview || !needsFileExport else { throw Failure.memory }
+        let extent = preview ? min(length, 1600) : length
+        let ctx = try Self.bitmap(axis == .down ? width : extent, axis == .down ? extent : height)
         var offset = 0
-        for strip in strips {
+        func draw(_ strip: CGImage) {
             let x = axis == .down ? 0 : offset
-            let y = axis == .down ? length - offset - strip.height : 0
+            let y = axis == .down ? extent - offset - strip.height : 0
             ctx.draw(strip, in: CGRect(x: x, y: y, width: strip.width, height: strip.height))
             offset += axis == .down ? strip.height : strip.width
         }
+        for part in strips {
+            if offset >= extent { break }
+            guard let provider = CGDataProvider(data: part.rgba as CFData),
+                  let image = CGImage(width: part.width, height: part.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                      bytesPerRow: part.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: tail.bitmapInfo, provider: provider, decode: nil,
+                                      shouldInterpolate: false, intent: .defaultIntent) else { throw Failure.memory }
+            draw(image)
+        }
+        if offset < extent { draw(tail) }
         guard let image = ctx.makeImage() else { throw Failure.memory }
         return image
     }

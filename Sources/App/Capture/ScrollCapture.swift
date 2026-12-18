@@ -15,6 +15,10 @@ final class ScrollCapture: NSObject {
     private var busy = false
     private var autoTask: Task<Void, Never>?
     private lazy var autoButton = NSButton(title: "自动滚动", target: self, action: #selector(toggleAuto))
+    private lazy var finishButton = NSButton(title: "完成并复制", target: self, action: #selector(finish))
+    private var exportTask: Task<CGImage?, Error>?
+    var fileDestination: ((Int, Int, String) -> URL?)?
+    var onFile: ((URL, CGImage?, DisplayInfo, Int, Int) -> Void)?
     private var target: WindowSnapshot?
     private var targetPoint = CGPoint.zero
     var onFinish: ((CaptureResult) -> Void)?
@@ -53,16 +57,21 @@ final class ScrollCapture: NSObject {
         message.font = .systemFont(ofSize: 13, weight: .medium)
         message.stringValue = (axis == .down ? "向下" : "向右") + "滚动约 1/3 屏，再点「接下一屏」，或直接点「自动滚动」"
         view.addSubview(message)
+        finishButton.title = stitcher.needsFileExport ? "保存并复制 PNG" : "完成并复制"
         let buttons = NSStackView(views: [
             NSButton(title: "取消", target: self, action: #selector(cancel)),
             autoButton,
             NSButton(title: "接下一屏", target: self, action: #selector(append)),
-            NSButton(title: "完成并复制", target: self, action: #selector(finish))
+            finishButton
         ])
         buttons.spacing = 12
         buttons.setFrameSize(buttons.fittingSize)
-        buttons.setFrameOrigin(NSPoint(x: (rect.width - buttons.frame.width) / 2, y: 12))
         view.addSubview(buttons)
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            buttons.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            buttons.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)
+        ])
         p.contentView = view
         panel = p
         p.orderFrontRegardless()
@@ -140,7 +149,9 @@ final class ScrollCapture: NSObject {
                 let next = try await captureNext(display, current: stitcher)
                 guard self.panel === panel, !Task.isCancelled else { return }
                 stitcher = next
-                message.stringValue = "已拼接 \(next.count) 屏 · \(next.length) px，可继续滚动"
+                let mode = next.needsFileExport ? "完成后保存原尺寸 PNG" : "可继续滚动"
+                finishButton.title = next.needsFileExport ? "保存并复制 PNG" : "完成并复制"
+                message.stringValue = "已拼接 \(next.count) 屏 · \(next.length) px，\(mode)"
                 return
             } catch {
                 guard self.panel === panel, !Task.isCancelled else { return }
@@ -171,6 +182,8 @@ final class ScrollCapture: NSObject {
 
     @objc private func cancel() {
         stopAuto()
+        exportTask?.cancel()
+        exportTask = nil
         panel?.orderOut(nil)
         panel = nil
         busy = false
@@ -181,8 +194,37 @@ final class ScrollCapture: NSObject {
         stopAuto()
         guard let panel, let display, !busy else { return }
         busy = true
-        message.stringValue = "正在生成长图…"
         let current = stitcher
+        if current.needsFileExport {
+            let w = current.outputWidth, h = current.outputHeight
+            guard let url = fileDestination?(w, h, appName) else {
+                busy = false
+                message.stringValue = "已保留全部 \(current.count) 屏，可继续滚动或重新保存"
+                return
+            }
+            message.stringValue = "正在保存原尺寸 PNG · \(w) × \(h) px…"
+            let job = Task.detached(priority: .userInitiated) { () throws -> CGImage? in
+                try current.exportPNG(to: url)
+                return try? current.render(preview: true)
+            }
+            exportTask = job
+            Task { @MainActor in
+                do {
+                    let thumbnail = try await job.value
+                    guard self.panel === panel else { return }
+                    cancel()
+                    onFile?(url, thumbnail, display, w, h)
+                } catch {
+                    guard self.panel === panel else { return }
+                    busy = false
+                    exportTask = nil
+                    message.stringValue = "保存失败，已保留截图，可重新保存"
+                    Alerts.show(title: "无法导出长图", message: error.localizedDescription)
+                }
+            }
+            return
+        }
+        message.stringValue = "正在生成长图…"
         Task { @MainActor in
             do {
                 let image = try await Task.detached(priority: .userInitiated) { try current.render() }.value

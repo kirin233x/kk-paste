@@ -106,6 +106,28 @@ final class OutputController {
         return url
     }
 
+    func scrollDestination(width: Int, height: Int, appName: String) -> URL? {
+        let template = FileNameTemplate(output.fileNameTemplate)
+        let dir = output.resolvedSaveDirectory
+        let context = FileNameTemplate.Context(appName: appName, counter: output.counter, width: width, height: height)
+        let suggested = template.uniqueURL(in: dir, ext: "png", context: context)
+        let destination: URL
+        if output.autoSave, (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil {
+            destination = suggested
+        } else {
+            NSApp.activate()
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.png]
+            panel.nameFieldStringValue = suggested.lastPathComponent
+            panel.directoryURL = dir
+            panel.message = "长图将按原尺寸保存成一张 PNG，并复制到剪贴板。"
+            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            destination = url
+        }
+        if template.usesCounter { settings.update { $0.output.counter += 1 } }
+        return destination
+    }
+
     // MARK: 动作
 
     /// 复制到剪贴板：按设置复制图像数据或复制为文件。

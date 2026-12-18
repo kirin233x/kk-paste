@@ -193,6 +193,16 @@ final class AppController {
                 self.handleCaptureResult(action, result)
             }
         }
+        scroll.fileDestination = { [weak self] width, height, name in
+            self?.output.scrollDestination(width: width, height: height, appName: name)
+        }
+        scroll.onFile = { [weak self] url, thumbnail, display, width, height in
+            let copied = PNGTransfer.copy(url)
+            Toast.show(copied ? "已保存并复制完整 PNG · \(width) × \(height)" : "已保存，复制失败：\(url.path)")
+            guard let self, self.settings.settings.output.showPreview, let thumbnail else { return }
+            let result = CaptureResult(image: thumbnail, original: thumbnail, pixelRect: .zero, display: display)
+            self.preview.show(result, file: url, dimensions: "\(width) × \(height) px")
+        }
         scroll.onFinish = { [weak self] result in
             self?.handleCaptureResult(.copy, result)
         }
