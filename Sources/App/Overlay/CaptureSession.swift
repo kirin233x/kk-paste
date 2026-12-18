@@ -13,6 +13,7 @@ struct CaptureResult {
     var date = Date()
     /// 截图时的前台应用名（文件名模板 {app}）。
     var appName = ""
+    var annotations: AnnotationDocument?
 }
 
 enum CaptureOutputAction {
@@ -149,10 +150,11 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         let frozen = displays[index]
         guard let original = frozen.image.cropping(to: rect) else { return nil }
         var image = resultRenderer?(index, rect) ?? original
-        if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(original, radius: settings.cornerRadius) {
+        if settings.cornerRadius > 0, let rounded = ImageEffects.roundCorners(image, radius: settings.cornerRadius) {
             image = rounded
         }
-        return CaptureResult(image: image, original: original, pixelRect: rect, display: frozen.info)
+        return CaptureResult(image: image, original: original, pixelRect: rect, display: frozen.info,
+                             annotations: resultDocument?(index, rect))
     }
 
     // MARK: - 选区
@@ -196,6 +198,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     /// 鼠标拦截（标注层优先处理），返回 true 表示已处理。
     var mouseInterceptor: ((MouseKind, CGPoint, Int, NSEvent) -> Bool)?
     /// 输出图渲染（含标注），参数为显示器索引与像素选区。
+    var resultDocument: ((Int, CGRect) -> AnnotationDocument?)?
     var resultRenderer: ((Int, CGRect) -> CGImage?)?
     /// 冻结画面被替换（F5 刷新、历史回溯）。
     var onImageReplaced: ((Int, CGImage) -> Void)?
@@ -371,6 +374,11 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         shiftTapCandidate = false
         let combo = KeyCombo(event: event)
         if let extra = extraKeyHandler, extra(event) { return true }
+        if combo.modifiers == .shift, let command = keymap.command(for: KeyCombo(keyCode: combo.keyCode)),
+           command == .confirm, keymap.command(for: combo) == nil {
+            perform(.confirm, isRepeat: event.isARepeat)
+            return true
+        }
         guard let command = keymap.command(for: combo) else { return false }
         perform(command, isRepeat: event.isARepeat)
         return true
@@ -472,13 +480,18 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         refreshAll()
     }
 
-    private func copyColor() {
+    @discardableResult
+    func copyColor() -> String? {
         guard let cursor, let color = PixelSampler.color(in: displays[cursor.display].image,
-                                                         at: pixel(cursor.point, display: cursor.display)) else { return }
+                                                         at: pixel(cursor.point, display: cursor.display)) else { return nil }
         let text = colorFormat.string(for: color)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        guard NSPasteboard.general.setString(text, forType: .string) else {
+            showHint("未能写入剪贴板")
+            return nil
+        }
         showHint("已复制 \(text)")
+        return text
     }
 
     func showHint(_ text: String) {

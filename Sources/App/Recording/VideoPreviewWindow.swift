@@ -24,28 +24,44 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     private var actionButtons: [NSButton] = []
     private var cancelButton: NSButton!
 
+    private let timeline: StudioTimeline
+    private let canvas = NSPopUpButton()
+    private let backdrop = NSPopUpButton()
+    private let zoom = NSPopUpButton()
+    private let resolution = NSPopUpButton()
+    private let volume = NSPopUpButton()
+    private let cursor = NSPopUpButton()
+    private let smooth = NSButton(checkboxWithTitle: "平滑光标", target: nil, action: nil)
+    private let blur = NSButton(checkboxWithTitle: "光标动感模糊", target: nil, action: nil)
+    private let clicks = NSButton(checkboxWithTitle: "显示点击", target: nil, action: nil)
+    private var videoExport: AVAssetExportSession?
+    private var composition: AVVideoComposition?
+    private var audioMix: AVAudioMix?
+    private var studioControls: [NSControl] { [canvas, backdrop, zoom, resolution, volume, cursor, smooth, blur, clicks] }
+
     private var videoSize: CGSizeLike?
     private var estimateTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private static let fpsChoices = [5, 8, 10, 12, 15, 20, 25, 30]
 
-    static func show(url: URL, settings: SettingsModel) {
-        let c = VideoPreviewWindowController(url: url, settings: settings)
+    static func show(url: URL, settings: SettingsModel, timeline: StudioTimeline = StudioTimeline()) {
+        let c = VideoPreviewWindowController(url: url, settings: settings, timeline: timeline)
         open.append(c)
         c.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         c.window?.makeKeyAndOrderFront(nil)
     }
 
-    private init(url: URL, settings: SettingsModel) {
+    private init(url: URL, settings: SettingsModel, timeline: StudioTimeline) {
+        self.timeline = timeline
         self.url = url
         self.settings = settings
         asset = AVURLAsset(url: url)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 680),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = url.lastPathComponent
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 680, height: 420)
+        window.minSize = NSSize(width: 780, height: 520)
         window.center()
         super.init(window: window)
         window.delegate = self
@@ -53,8 +69,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         playerView.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         Task { @MainActor in
             videoSize = try? await GIFExporter.videoSize(for: asset)
-            rebuildScaleMenu()
-            refresh()
+            studioChanged()
         }
     }
 
@@ -123,7 +138,26 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         actionButtons = [saveVideo, saveGIF, copyGIF, trim]
         let buttonRow = row([closeAfter, flexible(), cancelButton, saveVideo, saveGIF, copyGIF])
 
-        let bottom = NSStackView(views: [infoRow, optionsRow, progress, buttonRow])
+        canvas.addItems(withTitles: ["原比例", "16∶9", "1∶1", "9∶16"])
+        backdrop.addItems(withTitles: ["无留白", "浅灰背景", "渐变背景"])
+        resolution.addItems(withTitles: ["原尺寸", "75%", "50%"])
+        volume.addItems(withTitles: ["原音量", "音量 50%", "静音"])
+        zoom.addItems(withTitles: ["无缩放", "点击放大 1.35×", "点击放大 1.7×", "点击放大 2×"])
+        cursor.addItems(withTitles: ["隐藏光标", "标准光标", "大光标", "超大光标"])
+        cursor.selectItem(at: 1)
+        clicks.state = timeline.showClicks ? .on : .off
+        smooth.state = .on
+        zoom.isHidden = timeline.clicks.isEmpty
+        clicks.isHidden = timeline.clicks.isEmpty
+        for control in studioControls {
+            control.target = self
+            control.action = #selector(studioChanged)
+        }
+        let studioRow = row([NSTextField(labelWithString: "画面"), canvas, backdrop, resolution, volume, zoom, flexible()])
+        let cursorRow = row([cursor, smooth, blur, clicks, flexible()])
+        for control in [cursor as NSControl, smooth, blur] { control.isHidden = !timeline.replacesCursor }
+        cursorRow.isHidden = !timeline.replacesCursor && timeline.clicks.isEmpty
+        let bottom = NSStackView(views: [infoRow, studioRow, cursorRow, optionsRow, progress, buttonRow])
         bottom.orientation = .vertical
         bottom.alignment = .leading
         bottom.spacing = 8
@@ -141,7 +175,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
             bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             progress.widthAnchor.constraint(equalTo: bottom.widthAnchor, constant: -28),
         ])
-        for r in [infoRow, optionsRow, buttonRow] {
+        for r in [infoRow, studioRow, cursorRow, optionsRow, buttonRow] {
             r.widthAnchor.constraint(equalTo: bottom.widthAnchor, constant: -28).isActive = true
         }
     }
@@ -181,7 +215,8 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         GIFExporter.Options(fps: Self.fpsChoices[max(0, fpsPopup.indexOfSelectedItem)],
                             scale: GIFPlanner.scaleChoices[max(0, scalePopup.indexOfSelectedItem)],
                             range: currentRange,
-                            useGifski: enginePopup.indexOfSelectedItem == 1 && GIFExporter.gifskiPath != nil)
+                            useGifski: enginePopup.indexOfSelectedItem == 1 && GIFExporter.gifskiPath != nil,
+                            composition: composition)
     }
 
     /// 当前选取的时间范围（裁剪后为裁剪范围，否则为全片）。
@@ -222,6 +257,48 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: 动作
 
+    @objc private func studioChanged() {
+        guard let item = playerView.player?.currentItem else { return }
+        var o = StudioOptions()
+        o.aspect = max(0, canvas.indexOfSelectedItem)
+        o.background = max(0, backdrop.indexOfSelectedItem)
+        o.resolution = [1.0, 0.75, 0.5][max(0, resolution.indexOfSelectedItem)]
+        o.zoom = [1.0, 1.35, 1.7, 2.0][max(0, zoom.indexOfSelectedItem)]
+        o.cursorScale = [0.0, 1, 1.5, 2][max(0, cursor.indexOfSelectedItem)]
+        o.smooth = smooth.state == .on
+        o.blur = blur.state == .on
+        o.clicks = clicks.state == .on
+        let rs = settings.settings.recording
+        o.highlight = rs.clickColor
+        o.clickRadius = Double(rs.clickRadius)
+        o.animated = rs.clickAnimated
+        o.filled = rs.clickFilled
+        o.cursorImage = NSCursor.arrow.image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let edited = o.aspect != 0 || o.background != 0 || o.zoom != 1 || o.resolution != 1 ||
+                     (o.clicks && !timeline.clicks.isEmpty) || (timeline.replacesCursor && o.cursorScale > 0)
+        composition = edited ? o.composition(for: asset, timeline: timeline) : nil
+        item.videoComposition = composition
+        audioMix = nil
+        if volume.indexOfSelectedItem > 0 {
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = asset.tracks(withMediaType: .audio).map { track in
+                let input = AVMutableAudioMixInputParameters(track: track)
+                input.setVolume(volume.indexOfSelectedItem == 1 ? 0.5 : 0, at: .zero)
+                return input
+            }
+            if !mix.inputParameters.isEmpty { audioMix = mix }
+        }
+        item.audioMix = audioMix
+        if let size = composition?.renderSize {
+            videoSize = CGSizeLike(w: size.width, h: size.height)
+        } else if let track = asset.tracks(withMediaType: .video).first {
+            let r = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform)
+            videoSize = CGSizeLike(w: r.width, h: r.height)
+        }
+        rebuildScaleMenu()
+        refresh()
+    }
+
     @objc private func optionsChanged() {
         let o = options
         settings.update {
@@ -248,7 +325,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func copyGIF() {
-        let dir = Paths.tempDirectory.appendingPathComponent("clipboard-gif", isDirectory: true)
+        let dir = Paths.tempDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = dir.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".gif")
         runExport(to: dest) { [weak self] out in
@@ -258,7 +335,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
             item.setString(out.absoluteString, forType: .fileURL)
             item.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([item])
+            guard NSPasteboard.general.writeObjects([item]) else { throw RecordingError.failed("未能写入剪贴板") }
             self?.finished("GIF 已复制到剪贴板（\(GIFPlanner.formatBytes(data.count))）")
         }
     }
@@ -286,9 +363,16 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
                 setBusy(false)
             }
             do {
-                try? FileManager.default.removeItem(at: dest)
-                try await GIFExporter.export(asset: asset, options: o, to: dest) { [weak self] p in
+                let temporary = dest.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).gif")
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                try await GIFExporter.export(asset: asset, options: o, to: temporary) { [weak self] p in
                     self?.progress.doubleValue = p
+                }
+                try Task.checkCancellation()
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    _ = try FileManager.default.replaceItemAt(dest, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: dest)
                 }
                 try done(dest)
             } catch is CancellationError {
@@ -301,6 +385,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func cancelExport() {
         exportTask?.cancel()
+        videoExport?.cancelExport()
     }
 
     private func setBusy(_ busy: Bool) {
@@ -308,6 +393,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         progress.doubleValue = 0
         cancelButton.isHidden = !busy
         actionButtons.forEach { $0.isEnabled = !busy }
+        studioControls.forEach { $0.isEnabled = !busy }
         [fpsPopup, scalePopup, enginePopup].forEach { $0.isEnabled = !busy }
     }
 
@@ -317,42 +403,67 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func saveVideo() {
+        guard exportTask == nil else { return }
         let range = currentRange
-        let full = asset.duration
-        let trimmed = CMTimeCompare(range.duration, full) < 0
+        let trimmed = CMTimeCompare(range.duration, asset.duration) < 0
+        let render = composition != nil || audioMix != nil || url.pathExtension.lowercased() != "mp4"
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + (trimmed ? " 裁剪" : "") + ".mp4"
+        panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + (render ? " 成片" : trimmed ? " 裁剪" : "") + ".mp4"
         panel.directoryURL = url.deletingLastPathComponent()
         guard panel.runModal() == .OK, let dest = panel.url else { return }
-        if dest.standardizedFileURL == url.standardizedFileURL {
-            if !trimmed {
-                finished("视频已保存：\(dest.lastPathComponent)")
-                return
-            }
-            Alerts.show(title: "无法保存", message: "裁剪后的视频不能覆盖正在预览的源文件，请换一个文件名。")
+        if dest.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
+            if !trimmed && !render { finished("视频已保存：\(dest.lastPathComponent)") }
+            else { Alerts.show(title: "请更换文件名", message: "成片不能覆盖正在预览的源视频。") }
             return
         }
+        let temporary = dest.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).mp4")
         setBusy(true)
-        Task { @MainActor in
-            defer { setBusy(false) }
-            try? FileManager.default.removeItem(at: dest)
+        exportTask = Task { @MainActor in
+            var monitor: Task<Void, Never>?
+            defer {
+                monitor?.cancel()
+                videoExport = nil
+                exportTask = nil
+                setBusy(false)
+                try? FileManager.default.removeItem(at: temporary)
+            }
             do {
-                if !trimmed {
-                    try FileManager.default.copyItem(at: url, to: dest)
+                if !trimmed && !render {
+                    try FileManager.default.copyItem(at: url, to: temporary)
                 } else {
-                    guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+                    let preset = render ? AVAssetExportPresetHighestQuality : AVAssetExportPresetPassthrough
+                    guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
                         throw RecordingError.failed("无法创建导出任务")
                     }
-                    session.outputURL = dest
+                    videoExport = session
+                    session.outputURL = temporary
                     session.outputFileType = .mp4
                     session.timeRange = range
+                    session.videoComposition = composition
+                    session.audioMix = audioMix
+                    session.shouldOptimizeForNetworkUse = true
+                    monitor = Task { @MainActor in
+                        while !Task.isCancelled {
+                            self.progress.doubleValue = Double(session.progress)
+                            try? await Task.sleep(nanoseconds: 180_000_000)
+                        }
+                    }
                     await session.export()
+                    try Task.checkCancellation()
                     if session.status != .completed {
                         throw RecordingError.failed(session.error?.localizedDescription ?? "导出失败")
                     }
                 }
+                try Task.checkCancellation()
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    _ = try FileManager.default.replaceItemAt(dest, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: dest)
+                }
                 finished("视频已保存：\(dest.lastPathComponent)")
+            } catch is CancellationError {
+                Toast.show("已取消导出")
             } catch {
                 Alerts.show(title: "保存视频失败", message: error.localizedDescription)
             }
@@ -364,7 +475,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        exportTask?.cancel()
+        cancelExport()
         estimateTask?.cancel()
         playerView.player?.pause()
         Self.open.removeAll { $0 === self }

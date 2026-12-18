@@ -54,14 +54,16 @@ class CaptureToolbar: NSView {
     }
 
     @MainActor
-    static func basic(target: CaptureSession) -> CaptureToolbar {
+    static func basic(target: CaptureSession, scrolling: Bool = false) -> CaptureToolbar {
         let bar = CaptureToolbar(frame: .zero)
         let proxy = ToolbarActionProxy(session: target)
         bar.proxy = proxy
         bar.stack.addArrangedSubview(button(symbol: "pin", tip: "贴到屏幕（F3）", target: proxy, action: #selector(ToolbarActionProxy.doPin)))
-        bar.stack.addArrangedSubview(button(symbol: "square.and.arrow.down", tip: "保存（⌘S）", target: proxy, action: #selector(ToolbarActionProxy.doSave)))
+        if !scrolling {
+            bar.stack.addArrangedSubview(button(symbol: "square.and.arrow.down", tip: "保存（⌘S）", target: proxy, action: #selector(ToolbarActionProxy.doSave)))
+        }
         bar.stack.addArrangedSubview(button(symbol: "xmark", tip: "取消（Esc）", target: proxy, action: #selector(ToolbarActionProxy.doCancel)))
-        bar.stack.addArrangedSubview(button(symbol: "checkmark", tip: "复制（Space / Enter）", target: proxy, action: #selector(ToolbarActionProxy.doCopy)))
+        bar.stack.addArrangedSubview(button(symbol: "checkmark", tip: scrolling ? "开始滚动截图（回车）" : "复制（Space / Enter）", target: proxy, action: #selector(ToolbarActionProxy.doCopy)))
         bar.layoutSubtreeIfNeeded()
         return bar
     }

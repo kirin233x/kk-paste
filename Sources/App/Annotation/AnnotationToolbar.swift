@@ -5,6 +5,7 @@ import KKCore
 @MainActor
 final class AnnotationToolbar: CaptureToolbar {
     struct Outputs {
+        var project: (() -> Void)?
         var pin: (() -> Void)?
         var ocr: (() -> Void)?
         var share: ((NSView) -> Void)?
@@ -61,7 +62,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func buildMainRow() {
         let tools: [AnnotationTool] = [.rect, .ellipse, .line, .polyline, .arrow, .pen, .marker, .mosaic, .blur,
-                                       .text, .counter, .magnifier, .eraser, .select]
+                                       .text, .counter, .magnifier, .spotlight, .blackout, .eraser, .select]
         for tool in tools {
             let b = makeButton(tool.symbol, tool.title) { [weak self] in self?.toggleTool(tool) }
             b.setButtonType(.pushOnPushOff)
@@ -83,6 +84,9 @@ final class AnnotationToolbar: CaptureToolbar {
             let b = makeButton("square.and.arrow.up", "分享") { if let v = shareButton { share(v) } }
             shareButton = b
             mainRow.addArrangedSubview(b)
+        }
+        if let project = outputs.project {
+            mainRow.addArrangedSubview(makeButton("square.and.pencil", "保存可编辑工程…", project))
         }
         if let save = outputs.save { mainRow.addArrangedSubview(makeButton("square.and.arrow.down", "保存（⌘S）", save)) }
         if let cancel = outputs.cancel { mainRow.addArrangedSubview(makeButton("xmark", "关闭（Esc）", cancel)) }
@@ -127,14 +131,14 @@ final class AnnotationToolbar: CaptureToolbar {
         styleRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         presetDots.removeAll()
         actionTargets.removeAll { ($0 as? BlockTarget)?.isStyle == true }
-        guard let tool = target else {
+        guard let tool = target, tool != .blackout else {
             styleRow.isHidden = true
             needsLayout = true
             onLayoutChange?()
             return
         }
         styleRow.isHidden = false
-        let usesColor = ![.mosaic, .blur, .eraser].contains(tool)
+        let usesColor = ![.mosaic, .blur, .eraser, .spotlight].contains(tool)
         if usesColor { addPalette(style) }
         switch tool {
         case .rect, .ellipse, .line, .polyline, .arrow, .pen:
@@ -143,8 +147,21 @@ final class AnnotationToolbar: CaptureToolbar {
             if tool == .rect || tool == .ellipse { addFillToggle(style) }
             if tool == .rect { addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v } }
             if tool == .arrow { addArrowControls(style) }
+        case .blackout: break
+        case .spotlight:
+            addSlider("暗度", value: style.dimming, range: 5...95) { s, v in s.dimming = v }
+            addSlider("圆角", value: style.cornerRadius, range: 0...80) { s, v in s.cornerRadius = v }
         case .marker:
             addAreaShape(style)
+            if style.areaShape == .freehand {
+                let check = NSButton(checkboxWithTitle: "吸附文字行", target: nil, action: nil)
+                check.controlSize = .small
+                check.state = style.alignMarker ? .on : .off
+                let (target, action) = styleAction { $0.alignMarker.toggle() }
+                check.target = target
+                check.action = action
+                styleRow.addArrangedSubview(check)
+            }
             addSlider("粗细", value: style.lineWidth, range: 4...60) { s, v in s.lineWidth = v }
         case .mosaic:
             addAreaShape(style)
@@ -178,7 +195,7 @@ final class AnnotationToolbar: CaptureToolbar {
         [tool?.rawValue ?? "-", s.areaShape.rawValue, s.fill == nil ? "nofill" : "fill",
          s.textStrokeWidth > 0 ? "stroke" : "nostroke", s.textBackground == nil ? "nobg" : "bg",
          "\(s.color.r),\(s.color.g),\(s.color.b)", s.dash.rawValue, s.arrowHead.rawValue, s.arrowEnds.rawValue,
-         s.counterStyle.rawValue, s.fontName, "\(paletteCount)"].joined(separator: "|")
+         s.counterStyle.rawValue, s.alignMarker ? "align" : "free", s.fontName, "\(paletteCount)"].joined(separator: "|")
     }
 
     private func updatePresetDots(_ style: AnnotationStyle) {
@@ -348,6 +365,7 @@ final class AnnotationToolbar: CaptureToolbar {
 
     private func addArrowControls(_ style: AnnotationStyle) {
         addPopup(Array(ArrowHead.allCases), selected: style.arrowHead, title: { $0.title }) { s, v in s.arrowHead = v }
+        addSlider("弯曲", value: style.bend, range: -1...1) { s, v in s.bend = abs(v) < 0.05 ? 0 : v }
         addPopup(Array(ArrowEnds.allCases), selected: style.arrowEnds, title: { $0.title }) { s, v in s.arrowEnds = v }
     }
 

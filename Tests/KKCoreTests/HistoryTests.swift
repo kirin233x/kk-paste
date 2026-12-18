@@ -61,6 +61,26 @@ final class HistoryStoreTests: XCTestCase {
         ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
     }
 
+    func testLateEncodingCannotEvictNewerShot() throws {
+        let store = HistoryStore(root: root, limit: 2)
+        for i in [2, 3, 1] { try store.add(finalPNG: Data([1]), originalPNG: Data([2]), entry: entry(TimeInterval(i))) }
+        XCTAssertEqual(store.entries.map(\.date), [entry(3).date, entry(2).date])
+        XCTAssertEqual(folders().count, 2)
+        XCTAssertEqual(HistoryStore(root: root, limit: 2).entries, store.entries)
+    }
+
+    func testLongImageHistoryKeepsOriginalSelectionAndActualSize() throws {
+        let store = HistoryStore(root: root, limit: 2)
+        let old = entry(1)
+        var long = entry(2)
+        long.outputSize = CGSize(width: 300, height: 4200)
+        for e in [old, long] { try store.add(finalPNG: Data([1]), originalPNG: Data([1]), entry: e) }
+        let loaded = HistoryStore(root: root, limit: 2).entries
+        XCTAssertEqual(loaded.first?.pixelRect, old.pixelRect)
+        XCTAssertEqual(loaded.first?.imageSize, long.outputSize)
+        XCTAssertEqual(loaded.last?.imageSize, old.pixelRect.size)
+    }
+
     func testAddPersistsAndEvicts() throws {
         let store = HistoryStore(root: root, limit: 3)
         var added: [HistoryEntry] = []

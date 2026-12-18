@@ -59,7 +59,7 @@ public struct CaptureSettings: Codable, Equatable {
     /// 圆角截图半径（像素），0 表示直角。
     public var cornerRadius: Double = 0
     /// 固定宽高比预设，如 "16:9"。
-    public var aspectPresets: [String] = ["16:9", "4:3", "1:1", "3:2", "9:16"]
+    public var aspectPresets: [String] = ["16:9", "4:3", "1:1", "3:2", "9:16", "5:4"]
     public var sizePresets: [String] = ["1280x720", "1920x1080", "800x600"]
 
     public init() {}

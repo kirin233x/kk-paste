@@ -4,11 +4,13 @@ import Foundation
 public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
     case select
     case rect, ellipse, line, polyline, arrow, pen, marker
-    case mosaic, blur, text, eraser, counter, magnifier
+    case mosaic, blur, text, eraser, counter, magnifier, spotlight, blackout
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .blackout: return "纯黑遮盖"
+        case .spotlight: return "聚光灯"
         case .select: return "选择"
         case .rect: return "矩形"
         case .ellipse: return "椭圆"
@@ -28,6 +30,8 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
 
     public var symbol: String {
         switch self {
+        case .blackout: return "rectangle.fill"
+        case .spotlight: return "lightbulb"
         case .select: return "cursorarrow"
         case .rect: return "rectangle"
         case .ellipse: return "circle"
@@ -51,7 +55,7 @@ public enum AnnotationTool: String, Codable, CaseIterable, Identifiable {
     public var supportsAreaShape: Bool { [.marker, .mosaic, .blur, .eraser].contains(self) }
     /// 叠加在已有内容上使用的工具：在已有标注上按下时新建，而不是去拖动那个标注。
     /// 橡皮擦、马赛克、模糊、荧光笔、画笔本来就是要盖在别的东西上画的。
-    public var drawsOverExisting: Bool { [.pen, .marker, .mosaic, .blur, .eraser].contains(self) }
+    public var drawsOverExisting: Bool { [.pen, .marker, .mosaic, .blur, .eraser, .spotlight, .blackout].contains(self) }
 }
 
 public enum DashStyle: String, Codable, CaseIterable, Identifiable {
@@ -130,8 +134,10 @@ public struct AnnotationStyle: Codable, Equatable {
     public var fill: RGBAColor?
     public var dash: DashStyle = .solid
     public var cornerRadius: Double = 0
+    public var bend: Double = 0
     public var arrowHead: ArrowHead = .filled
     public var arrowEnds: ArrowEnds = .end
+    public var alignMarker = true
     public var areaShape: AreaShape = .rect
     public var fontName: String = ""
     public var fontSize: Double = 20
@@ -141,6 +147,7 @@ public struct AnnotationStyle: Codable, Equatable {
     public var mosaicBlock: Double = 12
     public var blurRadius: Double = 10
     public var counterStyle: CounterStyle = .filled
+    public var dimming: Double = 55
     public var magnification: Double = 2
 
     public init() {}
@@ -153,8 +160,10 @@ public struct AnnotationStyle: Codable, Equatable {
         fill = c.value(.fill, default: d.fill)
         dash = c.value(.dash, default: d.dash)
         cornerRadius = c.value(.cornerRadius, default: d.cornerRadius)
+        bend = min(1, max(-1, c.value(.bend, default: d.bend)))
         arrowHead = c.value(.arrowHead, default: d.arrowHead)
         arrowEnds = c.value(.arrowEnds, default: d.arrowEnds)
+        alignMarker = c.value(.alignMarker, default: d.alignMarker)
         areaShape = c.value(.areaShape, default: d.areaShape)
         fontName = c.value(.fontName, default: d.fontName)
         fontSize = c.value(.fontSize, default: d.fontSize)
@@ -164,18 +173,21 @@ public struct AnnotationStyle: Codable, Equatable {
         mosaicBlock = c.value(.mosaicBlock, default: d.mosaicBlock)
         blurRadius = c.value(.blurRadius, default: d.blurRadius)
         counterStyle = c.value(.counterStyle, default: d.counterStyle)
+        dimming = min(95, max(5, c.value(.dimming, default: d.dimming)))
         magnification = c.value(.magnification, default: d.magnification)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case color, lineWidth, fill, dash, cornerRadius, arrowHead, arrowEnds, areaShape, fontName, fontSize
-        case textStrokeColor, textStrokeWidth, textBackground, mosaicBlock, blurRadius, counterStyle, magnification
+        case color, lineWidth, fill, dash, cornerRadius, bend, arrowHead, arrowEnds, alignMarker, areaShape, fontName, fontSize
+        case textStrokeColor, textStrokeWidth, textBackground, mosaicBlock, blurRadius, counterStyle, magnification, dimming
     }
 
     /// 工具的默认样式。
     public static func defaults(for tool: AnnotationTool) -> AnnotationStyle {
         var s = AnnotationStyle()
         switch tool {
+        case .spotlight:
+            s.cornerRadius = 12
         case .marker:
             s.color = RGBAColor(r: 255, g: 230, b: 0, a: 110)
             s.lineWidth = 18

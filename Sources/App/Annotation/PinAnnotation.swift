@@ -18,8 +18,9 @@ final class PinAnnotation: AnnotationHost {
         controller = AnnotationController(baseImage: pin.currentImage, settings: settings)
         controller.host = self
         pin.annotationRenderer = { [weak self, weak pin] base in
-            guard let self, let pin, !self.controller.isEmpty else { return nil }
+            guard let self, let pin else { return nil }
             self.controller.commitText()
+            guard !self.controller.isEmpty else { return nil }
             self.controller.renderer.baseImage = pin.content.staticImage
             return self.controller.renderer.render(rect: CGRect(x: 0, y: 0, width: base.width, height: base.height),
                                                    document: self.controller.doc, background: base)

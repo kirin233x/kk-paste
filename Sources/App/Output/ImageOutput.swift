@@ -33,15 +33,15 @@ enum ImageOutput {
             return false
         }
         let pb = NSPasteboard.general
-        pb.clearContents()
         let item = NSPasteboardItem()
-        item.setData(png, forType: .png)
-        let rep = NSBitmapImageRep(cgImage: image)
-        if let tiff = rep.tiffRepresentation {
+        guard item.setData(png, forType: .png) else { return false }
+        // 大图的 TIFF 通常接近原始位图大小，保留无损 PNG 即可。
+        if image.width * image.height <= 12_000_000,
+           let tiff = NSBitmapImageRep(cgImage: image).tiffRepresentation {
             item.setData(tiff, forType: .tiff)
         }
-        pb.writeObjects([item])
-        return true
+        pb.clearContents()
+        return pb.writeObjects([item])
     }
 
     static func defaultFileName(ext: String = "png", date: Date = Date()) -> String {

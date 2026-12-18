@@ -126,9 +126,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         addAction(menu, "截图", .captureScreen)
         addAction(menu, "截取全屏", .captureFullScreen)
         addAction(menu, "截取活动窗口", .captureActiveWindow)
+        addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow)
         addAction(menu, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
         addAction(menu, "指定尺寸截图…", .captureFixedSize)
         addAction(menu, "截取上一次的区域", .captureLastRegion)
+        menu.submenu("滚动截图") { sub in
+            addAction(sub, "向下滚动", .scrollDown)
+            addAction(sub, "向右滚动", .scrollRight)
+        }
         addAction(menu, "白板", .whiteboard)
         addAction(menu, "透明白板", .transparentWhiteboard)
         addAction(menu, "截图并识别文字", .captureAndOCR)
@@ -147,6 +152,24 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         buildPinGroupMenu(menu)
         buildPinHistoryMenu(menu)
         menu.addItem(.separator())
+        menu.add("管理截图历史…") { [weak self] in
+            if let self { HistoryBrowser.show(app: self.app) }
+        }
+        addAction(menu, "标注最近截图", .annotateLastCapture)
+        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
+        menu.add("打开剪贴板视频…") { [weak self] in
+            guard let self else { return }
+            let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+            guard let url = urls?.first, ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) else {
+                Toast.show("请先在 Finder 中复制一个视频文件")
+                return
+            }
+            VideoPreviewWindowController.show(url: url, settings: self.app.settings)
+        }
+        menu.add("打开截图工程…") { [weak self] in
+            if let self { ShotProjectIO.open(in: self.app.pins) }
+        }
+        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }
         buildHistoryMenu(menu)
         addAction(menu, "全局取色器", .colorPicker)
         addAction(menu, "识别剪贴板图片中的文字", .ocrClipboardImage)
@@ -176,12 +199,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let f = DateFormatter()
             f.dateFormat = "MM-dd HH:mm:ss"
             for (i, e) in entries.enumerated() {
-                let title = "\(i + 1).  \(Int(e.pixelRect.width))×\(Int(e.pixelRect.height))   \(f.string(from: e.date))"
+                let title = "\(i + 1).  \(Int(e.imageSize.width))×\(Int(e.imageSize.height))   \(f.string(from: e.date))"
                 let thumb = app.history.thumbnail(at: i, maxPixel: 160)
-                let copyItem = ClosureMenuItem(title, image: thumb) { [weak self] in self?.app.history.copy(at: i) }
+                let copyItem = ClosureMenuItem(title, image: thumb) { [weak self] in
+                    guard let app = self?.app, let index = app.history.entries.firstIndex(where: { $0.id == e.id }) else { return }
+                    app.history.copy(at: index)
+                }
                 sub.addItem(copyItem)
                 let pinItem = ClosureMenuItem("贴出 " + title, modifiers: .option, image: thumb) { [weak self] in
-                    self?.app.pinHistory(at: i)
+                    guard let app = self?.app, let index = app.history.entries.firstIndex(where: { $0.id == e.id }) else { return }
+                    app.pinHistory(at: index)
                 }
                 pinItem.isAlternate = true
                 sub.addItem(pinItem)
@@ -191,7 +218,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 sub.add("在 Finder 中显示") { NSWorkspace.shared.open(Paths.historyDirectory) }
                 sub.add("清空截图历史") { [weak self] in
                     if Alerts.confirm(title: "清空截图历史？", message: "将删除磁盘上保存的全部历史截图。", confirm: "清空") {
-                        self?.app.history.store.removeAll()
+                        self?.app.history.clear()
                     }
                 }
             }

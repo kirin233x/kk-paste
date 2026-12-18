@@ -199,9 +199,9 @@ struct OutputPane: View {
         Form {
             Section("保存") {
                 Picker("格式", selection: model.binding(\.output.format)) {
-                    ForEach(ImageFormat.allCases) { Text($0.title).tag($0) }
+                    ForEach(ImageFormat.allCases.filter { OutputController.isWritable($0) || $0 == model.settings.output.format }) { Text($0.title).tag($0) }
                 }
-                if model.settings.output.format == .jpeg || model.settings.output.format == .heic {
+                if [.jpeg, .heic, .webp].contains(model.settings.output.format) {
                     HStack {
                         Text("质量")
                         Slider(value: model.doubleBinding(\.output.quality), in: 10...100, step: 1)
@@ -217,6 +217,21 @@ struct OutputPane: View {
                 FolderField(path: model.binding(\.output.saveDirectory), defaultPath: "~/Pictures/kkpaste")
                 Toggle("每次截图自动保存到上述目录", isOn: model.binding(\.output.autoSave))
                 Toggle("复制时复制为文件（而不是图像数据）", isOn: model.binding(\.output.copyAsFile))
+            }
+            Section("快捷预览") {
+                Toggle("截图复制后显示悬浮预览", isOn: model.binding(\.output.showPreview))
+                if model.settings.output.showPreview {
+                    Toggle("显示在屏幕左下角", isOn: model.binding(\.output.previewOnLeft))
+                    let seconds = model.settings.output.previewSeconds
+                    Stepper(seconds == 0 ? "手动关闭" : "\(seconds) 秒后关闭（悬停时暂停）",
+                            value: model.binding(\.output.previewSeconds), in: 0...60)
+                }
+            }
+            Section("自动排版") {
+                Toggle("复制和保存截图时应用排版预设", isOn: model.binding(\.output.applyLayout))
+                    .disabled(model.settings.output.layoutPreset == nil)
+                Text("先在「背景与拼图」保存预设。确认截图时按住 Shift 可跳过一次。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("边框与阴影") {
                 Toggle("添加边框", isOn: model.binding(\.output.addBorder))
@@ -290,11 +305,54 @@ struct RecordingPane: View {
                 Picker("编码", selection: model.binding(\.recording.codec)) {
                     ForEach(VideoCodec.allCases) { Text($0.title).tag($0) }
                 }
+                Picker("视频分辨率", selection: model.binding(\.recording.videoScale)) {
+                    Text("原始分辨率").tag(1.0)
+                    Text("75%").tag(0.75)
+                    Text("50%").tag(0.5)
+                }
+                Picker("视频码率", selection: model.binding(\.recording.bitrateFactor)) {
+                    Text("节省空间").tag(0.6)
+                    Text("标准").tag(1.0)
+                    Text("高清晰度").tag(1.6)
+                }
+                Toggle("演示录制（录完后编辑光标、点击与缩放）", isOn: model.binding(\.recording.studio))
+                if model.settings.recording.studio {
+                    Text("原视频不含光标和点击，轨迹仅在本次预览中有效。请在关闭前导出成片。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("录制屏幕时排除桌面图标", isOn: model.binding(\.recording.hideDesktop))
                 Toggle("录制鼠标指针", isOn: model.binding(\.recording.showsCursor))
                 Toggle("高亮鼠标点击", isOn: model.binding(\.recording.highlightClicks))
+                if model.settings.recording.highlightClicks {
+                    ColorPicker("点击颜色", selection: colorBinding(model.binding(\.recording.clickColor)))
+                    Stepper("高亮半径：\(model.settings.recording.clickRadius) pt",
+                            value: model.binding(\.recording.clickRadius), in: 8...80, step: 2)
+                    Toggle("填充高亮圆圈", isOn: model.binding(\.recording.clickFilled))
+                    Toggle("扩散淡出动画", isOn: model.binding(\.recording.clickAnimated))
+                }
                 Stepper("开始前倒计时：\(model.settings.recording.countdownSeconds) 秒",
                         value: model.binding(\.recording.countdownSeconds), in: 0...10)
                 FolderField(path: model.binding(\.recording.saveDirectory), defaultPath: "~/Movies/kkpaste")
+            }
+            Section("演示叠层（直接写入视频）") {
+                Toggle("摄像头画中画", isOn: model.binding(\.recording.camera))
+                if model.settings.recording.camera {
+                    Picker("位置", selection: model.binding(\.recording.cameraCorner)) {
+                        Text("左下").tag(0)
+                        Text("右下").tag(1)
+                        Text("左上").tag(2)
+                        Text("右上").tag(3)
+                    }
+                    Picker("形状", selection: model.binding(\.recording.cameraShape)) {
+                        Text("圆形").tag(0)
+                        Text("方形").tag(1)
+                        Text("矩形").tag(2)
+                    }
+                    Stepper("高度为短边的 \(model.settings.recording.cameraPercent)%",
+                            value: model.binding(\.recording.cameraPercent), in: 10...45)
+                }
+                Toggle("显示 ⌘ 或 ⌃ 组合快捷键", isOn: model.binding(\.recording.showShortcuts))
+                Text("需辅助功能权限。仅显示组合键，不展示普通文字输入。").font(.caption).foregroundStyle(.secondary)
             }
             Section("声音") {
                 Toggle("录制系统声音", isOn: model.binding(\.recording.captureSystemAudio))

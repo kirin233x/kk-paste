@@ -22,7 +22,7 @@ public struct HistorySettings: Codable, Equatable {
 }
 
 public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
-    case png, jpeg, tiff, heic, gif
+    case png, jpeg, tiff, heic, gif, webp
     public var id: String { rawValue }
     public var fileExtension: String {
         switch self {
@@ -30,6 +30,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case .jpeg: return "jpg"
         case .tiff: return "tiff"
         case .heic: return "heic"
+        case .webp: return "webp"
         case .gif: return "gif"
         }
     }
@@ -39,6 +40,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case .jpeg: return "JPEG"
         case .tiff: return "TIFF"
         case .heic: return "HEIC"
+        case .webp: return "WebP（静态）"
         case .gif: return "GIF（静态）"
         }
     }
@@ -52,6 +54,7 @@ public enum ImageFormat: String, Codable, CaseIterable, Identifiable {
         case "jpg", "jpeg": self = .jpeg
         case "tif", "tiff": self = .tiff
         case "heic": self = .heic
+        case "webp": self = .webp
         case "gif": self = .gif
         default: return nil
         }
@@ -66,6 +69,11 @@ public struct OutputSettings: Codable, Equatable {
     /// 快速保存 / 自动保存目录（空表示 ~/Pictures/kkpaste）。
     public var saveDirectory: String = ""
     public var autoSave: Bool = false
+    public var applyLayout = false
+    public var layoutPreset: PhotoLayout.Options?
+    public var showPreview = true
+    public var previewOnLeft = false
+    public var previewSeconds = 6
     /// 截图确认（Space / Enter）时复制为文件而不是图像数据。
     public var copyAsFile: Bool = false
     public var counter: Int = 1
@@ -85,6 +93,11 @@ public struct OutputSettings: Codable, Equatable {
         quality = min(100, max(1, c.value(.quality, default: d.quality)))
         fileNameTemplate = c.value(.fileNameTemplate, default: d.fileNameTemplate)
         saveDirectory = c.value(.saveDirectory, default: d.saveDirectory)
+        applyLayout = c.value(.applyLayout, default: d.applyLayout)
+        layoutPreset = c.value(.layoutPreset, default: d.layoutPreset)
+        showPreview = c.value(.showPreview, default: d.showPreview)
+        previewOnLeft = c.value(.previewOnLeft, default: d.previewOnLeft)
+        previewSeconds = min(60, max(0, c.value(.previewSeconds, default: d.previewSeconds)))
         autoSave = c.value(.autoSave, default: d.autoSave)
         copyAsFile = c.value(.copyAsFile, default: d.copyAsFile)
         counter = c.value(.counter, default: d.counter)
@@ -97,6 +110,7 @@ public struct OutputSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case format, quality, fileNameTemplate, saveDirectory, autoSave, copyAsFile, counter
+        case showPreview, previewOnLeft, previewSeconds, layoutPreset, applyLayout
         case addBorder, border, addShadow, shadow, customCommands
     }
 

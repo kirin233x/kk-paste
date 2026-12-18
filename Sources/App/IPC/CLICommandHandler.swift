@@ -87,7 +87,7 @@ final class CLICommandHandler {
 
     private func snip(_ o: SnipOptions, reply: @escaping @MainActor (IPCResponse) -> Void) {
         if let output = o.output, ImageFormat(fileExtension: (output as NSString).pathExtension) == nil {
-            reply(.failure("不支持的输出格式：\(output)（支持 png / jpg / tiff / heic / gif）"))
+            reply(.failure("不支持的输出格式：\(output)（支持 png / jpg / tiff / heic / gif / webp）"))
             return
         }
         let screens = NSScreen.screens
@@ -167,7 +167,9 @@ final class CLICommandHandler {
         }
         if !interactive {
             if o.clipboard {
-                app.output.copy(result.image, appName: result.appName)
+                guard app.output.copy(result.image, appName: result.appName) else {
+                    return .failure("无法写入剪贴板")
+                }
                 done.append("已复制")
             }
             if o.pin {

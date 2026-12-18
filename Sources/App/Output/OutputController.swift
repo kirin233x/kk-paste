@@ -22,15 +22,18 @@ final class OutputController {
         case .tiff: return .tiff
         case .heic: return .heic
         case .gif: return .gif
+        case .webp: return .webP
         }
     }
 
     static func isWritable(_ format: ImageFormat) -> Bool {
+        if format == .webp { return webPTool != nil }
         let ids = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
         return ids.contains(utType(for: format).identifier)
     }
 
     static func encode(_ image: CGImage, format: ImageFormat, quality: Int) throws -> Data {
+        if format == .webp { return try encodeWebP(image, quality: quality) }
         guard isWritable(format) else { throw OutputError.encodeFailed("\(format.title)（系统不支持写入该格式）") }
         var img = image
         if !format.supportsAlpha, let flat = flatten(image) { img = flat }
@@ -45,6 +48,31 @@ final class OutputController {
         CGImageDestinationAddImage(dest, img, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw OutputError.encodeFailed(format.title) }
         return data as Data
+    }
+
+    private static var webPTool: String? {
+        ["/opt/homebrew/bin/cwebp", "/usr/local/bin/cwebp"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    private static func encodeWebP(_ image: CGImage, quality: Int) throws -> Data {
+        guard let tool = webPTool else { throw OutputError.encodeFailed("WebP（请先安装 brew install webp）") }
+        guard max(image.width, image.height) <= 16383 else {
+            throw OutputError.encodeFailed("WebP 单边不能超过 16383 像素，请改用 PNG")
+        }
+        let fm = FileManager.default
+        let dir = Paths.tempDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let png = dir.appendingPathComponent("input.png")
+        let webp = dir.appendingPathComponent("output.webp")
+        try encode(image, format: .png, quality: 100).write(to: png)
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: tool)
+        proc.arguments = ["-quiet", "-q", String(quality), png.path, "-o", webp.path]
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else { throw OutputError.encodeFailed("WebP") }
+        return try Data(contentsOf: webp)
     }
 
     /// 去掉透明（铺白底），用于 JPEG。
@@ -78,12 +106,34 @@ final class OutputController {
         return url
     }
 
+    func scrollDestination(width: Int, height: Int, appName: String) -> URL? {
+        let template = FileNameTemplate(output.fileNameTemplate)
+        let dir = output.resolvedSaveDirectory
+        let context = FileNameTemplate.Context(appName: appName, counter: output.counter, width: width, height: height)
+        let suggested = template.uniqueURL(in: dir, ext: "png", context: context)
+        let destination: URL
+        if output.autoSave, (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil {
+            destination = suggested
+        } else {
+            NSApp.activate()
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.png]
+            panel.nameFieldStringValue = suggested.lastPathComponent
+            panel.directoryURL = dir
+            panel.message = "长图将按原尺寸保存成一张 PNG，并复制到剪贴板。"
+            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            destination = url
+        }
+        if template.usesCounter { settings.update { $0.output.counter += 1 } }
+        return destination
+    }
+
     // MARK: 动作
 
     /// 复制到剪贴板：按设置复制图像数据或复制为文件。
     @discardableResult
-    func copy(_ image: CGImage, appName: String = "", asFile: Bool? = nil) -> Bool {
-        let img = decorated(image)
+    func copy(_ image: CGImage, appName: String = "", asFile: Bool? = nil, decorate: Bool = true) -> Bool {
+        let img = decorate ? decorated(image) : image
         if asFile ?? output.copyAsFile {
             return copyAsFile(img, appName: appName)
         }
@@ -100,8 +150,7 @@ final class OutputController {
             try Self.encode(image, format: output.format, quality: output.quality).write(to: url, options: .atomic)
             let pb = NSPasteboard.general
             pb.clearContents()
-            pb.writeObjects([url as NSURL])
-            return true
+            return pb.writeObjects([url as NSURL])
         } catch {
             Alerts.show(title: "复制为文件失败", message: error.localizedDescription)
             return false
@@ -109,16 +158,17 @@ final class OutputController {
     }
 
     /// 弹出保存对话框。
-    func saveWithPanel(_ image: CGImage, appName: String = "") {
-        let img = decorated(image)
+    func saveWithPanel(_ image: CGImage, appName: String = "", decorate: Bool = true) {
+        let img = decorate ? decorated(image) : image
         NSApp.activate()
         let panel = NSSavePanel()
-        let accessory = FormatAccessory(format: output.format)
+        let format = Self.isWritable(output.format) ? output.format : .png
+        let accessory = FormatAccessory(format: format)
         panel.accessoryView = accessory.view
-        panel.allowedContentTypes = [Self.utType(for: output.format)]
+        panel.allowedContentTypes = [Self.utType(for: format)]
         accessory.onChange = { [weak panel] f in panel?.allowedContentTypes = [Self.utType(for: f)] }
         panel.directoryURL = output.resolvedSaveDirectory
-        let suggested = nextFileURL(in: output.resolvedSaveDirectory, image: img, appName: appName)
+        let suggested = nextFileURL(in: output.resolvedSaveDirectory, image: img, appName: appName, format: format)
         panel.nameFieldStringValue = suggested.lastPathComponent
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }

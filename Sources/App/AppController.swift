@@ -9,6 +9,8 @@ final class AppController {
     let hotkeyStatus = HotkeyStatusModel()
     let router = ActionRouter()
     lazy var output = OutputController(settings: settings)
+    lazy var preview = QuickAccess(app: self)
+    private let scroll = ScrollCapture()
     lazy var capture = CaptureCoordinator(settings: settings)
     lazy var history = HistoryController(limit: settings.settings.history.limit)
     lazy var pins = PinManager(settings: settings, output: output)
@@ -80,14 +82,27 @@ final class AppController {
     // MARK: - 截图
 
     private func configureCapture() {
+        capture.beforeCapture = { [weak self] in self?.preview.hide() }
         capture.configureSession = { [weak self] session in
             guard let self else { return [] }
             let features = SessionFeatures(session: session, history: self.history, capturer: self.capture.capturer,
                                            settings: self.settings.settings.capture)
             let annotation = CaptureAnnotation(session: session, settings: self.settings)
             var outs = AnnotationToolbar.Outputs()
-            outs.copy = { [weak session] in session?.perform(.copy) }
+            outs.copy = { [weak self, weak session] in
+                if NSEvent.modifierFlags.contains(.option), let result = session?.makeResult() {
+                    let ok = self?.output.copy(result.image) == true
+                    session?.showHint(ok ? "已复制，可继续标注" : "未能写入剪贴板")
+                } else { session?.perform(.copy) }
+            }
             outs.save = { [weak session] in session?.perform(.save) }
+            outs.project = { [weak session] in
+                guard let session, let result = session.makeResult() else { NSSound.beep(); return }
+                session.cancel()
+                DispatchQueue.main.async {
+                    ShotProjectIO.save(result.original, document: result.annotations ?? AnnotationDocument())
+                }
+            }
             outs.pin = { [weak session] in session?.perform(.pin) }
             outs.cancel = { [weak session] in session?.cancel() }
             outs.ocr = { [weak session] in session?.perform(.ocr) }
@@ -103,22 +118,33 @@ final class AppController {
                 session.cancel()
                 DispatchQueue.main.async { self.output.share(result.image, from: nil, at: anchor) }
             }
-            annotation.outputs = outs
-            annotation.attach()
-            if self.capture.isWhiteboard { annotation.selectTool(.pen) }
             let purpose = self.capture.purpose
+            if purpose == .scrollDown || purpose == .scrollRight {
+                // 首屏必须是未处理的原图。选择时仅显示基础操作，防止拼接时丢掉打码。
+                session.toolbarFactory = { [weak session] in
+                    guard let session else { return CaptureToolbar(frame: .zero) }
+                    return CaptureToolbar.basic(target: session, scrolling: true)
+                }
+            } else {
+                annotation.outputs = outs
+                annotation.attach()
+                if self.capture.isWhiteboard { annotation.selectTool(.pen) }
+            }
             if purpose == .colorPicker {
                 session.mouseInterceptor = { [weak session] kind, _, _, _ in
                     guard let session else { return false }
                     if kind == .down {
-                        session.perform(.copyColor)
-                        let text = NSPasteboard.general.string(forType: .string) ?? ""
+                        guard let text = session.copyColor() else { return true }
                         session.cancel()
                         if !text.isEmpty { Toast.show("已复制颜色 \(text)") }
                     }
                     return kind != .moved
                 }
                 DispatchQueue.main.async { [weak session] in session?.showHint("单击复制光标处颜色，Esc 退出") }
+            } else if purpose == .scrollDown || purpose == .scrollRight {
+                DispatchQueue.main.async { [weak session] in
+                    session?.showHint("只框选滚动内容，避开固定栏，按回车开始。请在拼完后标注")
+                }
             } else if purpose == .record {
                 DispatchQueue.main.async { [weak session] in session?.showHint("选择录制区域后按回车开始录制") }
             } else if purpose == .ocr {
@@ -158,7 +184,26 @@ final class AppController {
             return [features, annotation]
         }
         capture.onResult = { [weak self] action, result in
-            self?.handleCaptureResult(action, result)
+            guard let self else { return }
+            let purpose = self.capture.purpose
+            if action == .copy && (purpose == .scrollDown || purpose == .scrollRight) {
+                self.scroll.begin(result, axis: purpose == .scrollDown ? .down : .right)
+            } else {
+                self.handleCaptureResult(action, result)
+            }
+        }
+        scroll.fileDestination = { [weak self] width, height, name in
+            self?.output.scrollDestination(width: width, height: height, appName: name)
+        }
+        scroll.onFile = { [weak self] url, thumbnail, display, width, height in
+            let copied = PNGTransfer.copy(url)
+            Toast.show(copied ? "已保存并复制完整 PNG · \(width) × \(height)" : "已保存，复制失败：\(url.path)")
+            guard let self, self.settings.settings.output.showPreview, let thumbnail else { return }
+            let result = CaptureResult(image: thumbnail, original: thumbnail, pixelRect: .zero, display: display)
+            self.preview.show(result, file: url, dimensions: "\(width) × \(height) px")
+        }
+        scroll.onFinish = { [weak self] result in
+            self?.handleCaptureResult(.copy, result)
         }
     }
 
@@ -204,9 +249,9 @@ final class AppController {
                 self.statusMenuOverride = nil
             }
         }
-        recording.onFinished = { [weak self] url in
+        recording.onFinished = { [weak self] url, timeline in
             guard let self else { return }
-            VideoPreviewWindowController.show(url: url, settings: self.settings)
+            VideoPreviewWindowController.show(url: url, settings: self.settings, timeline: timeline)
         }
     }
 
@@ -237,10 +282,12 @@ final class AppController {
             let annotation = pin.annotation ?? PinAnnotation(pin: pin, settings: self.settings)
             pin.annotation = annotation
             var outs = AnnotationToolbar.Outputs()
+            outs.project = { [weak pin] in
+                if let pin { ShotProjectIO.save(pin: pin) }
+            }
             outs.copy = { [weak self, weak pin] in
                 guard let self, let img = pin?.renderedImage() else { return }
-                self.output.copy(img, appName: "")
-                Toast.show("已复制")
+                Toast.show(self.output.copy(img) ? "已复制" : "未能写入剪贴板")
             }
             outs.save = { [weak self, weak pin] in
                 guard let self, let img = pin?.renderedImage() else { return }
@@ -256,15 +303,30 @@ final class AppController {
         }
     }
 
-    func handleCaptureResult(_ action: CaptureOutputAction, _ result: CaptureResult) {
+    @discardableResult
+    func handleCaptureResult(_ action: CaptureOutputAction, _ input: CaptureResult) -> Bool {
+        var result = input
+        if action != .pin, settings.settings.output.applyLayout, !NSEvent.modifierFlags.contains(.shift),
+           let preset = settings.settings.output.layoutPreset {
+            let size = CGSize(width: input.image.width, height: input.image.height)
+            if let layout = PhotoLayout([size], options: preset),
+               let image = LayoutRenderer.render(layout, images: [input.image], options: preset) {
+                result.image = image
+            } else { Toast.show("超出画布上限，本次使用原图") }
+        }
         history.add(result)
         output.autoSaveIfNeeded(result.image, appName: result.appName)
         switch action {
-        case .copy: output.copy(result.image, appName: result.appName)
+        case .copy:
+            let copied = output.copy(result.image, appName: result.appName)
+            if settings.settings.output.showPreview { preview.show(result) }
+            if !copied { Toast.show("未能复制截图，请从截图历史重试") }
+            return copied
         case .save: output.saveWithPanel(result.image, appName: result.appName)
         case .pin: pins.pin(result: result)
-        case .cancel: break
+        case .cancel: return false
         }
+        return true
     }
 
     /// ⇧F1：直接截取上一次的区域并复制。
@@ -278,7 +340,7 @@ final class AppController {
         Task { @MainActor in
             do {
                 let result = try await capture.captureSilently(display: last.displayID, pixelRect: last.pixelRect)
-                handleCaptureResult(.copy, result)
+                guard handleCaptureResult(.copy, result) else { return }
                 Toast.show("已截取上一次的区域（\(Int(result.pixelRect.width))×\(Int(result.pixelRect.height))）")
             } catch {
                 Alerts.show(title: "截屏失败", message: error.localizedDescription)
@@ -305,12 +367,27 @@ final class AppController {
         }
     }
 
+    private func captureIsolatedWindow() {
+        guard !capture.isActive, Permissions.ensureScreenRecording() else { return }
+        guard let target = WindowList.frontmostAppWindow() else { Toast.show("没有找到当前活动窗口"); return }
+        Task { @MainActor in
+            do {
+                let result = try await capture.capturer.isolatedWindow(target)
+                handleCaptureResult(.copy, result)
+            } catch { Alerts.show(title: "窗口截图失败", message: error.localizedDescription) }
+        }
+    }
+
     private func captureActiveWindow() {
         guard let w = WindowList.frontmostAppWindow() else {
             Toast.show("没有找到当前活动窗口")
             return
         }
         capture.start(.globalRect(w.frame))
+    }
+
+    private func startScroll(_ purpose: CaptureCoordinator.Purpose) {
+        if scroll.active { scroll.append() } else { capture.start(.interactive, purpose: purpose) }
     }
 
     private func captureFixedSize() {
@@ -330,7 +407,10 @@ final class AppController {
         r.register(.captureFullScreen) { [weak self] in self?.capture.start(.fullScreen) }
         r.register(.captureLastRegion) { [weak self] in self?.captureLastRegion() }
         r.register(.captureDelayed) { [weak self] in self?.captureDelayed() }
+        r.register(.captureIsolatedWindow) { [weak self] in self?.captureIsolatedWindow() }
         r.register(.captureActiveWindow) { [weak self] in self?.captureActiveWindow() }
+        r.register(.scrollDown) { [weak self] in self?.startScroll(.scrollDown) }
+        r.register(.scrollRight) { [weak self] in self?.startScroll(.scrollRight) }
         r.register(.captureFixedSize) { [weak self] in self?.captureFixedSize() }
 
         r.register(.recordToggle) { [weak self] in
@@ -386,6 +466,11 @@ final class AppController {
         for (i, a) in pinActions.enumerated() {
             r.register(a) { [weak self] in self?.pinHistory(at: i) }
         }
+        r.register(.annotateLastCapture) { [weak self] in
+            guard let self, let image = self.history.image(at: 0) else { Toast.show("暂无截图历史"); return }
+            self.preview.hide()
+            self.pins.edit(image, document: nil)
+        }
         r.register(.quickSaveLastCapture) { [weak self] in
             guard let self, let img = self.history.image(at: 0) else {
                 Toast.show("没有截图历史")
@@ -431,6 +516,7 @@ final class AppController {
     }
 
     private func settingsDidChange(from old: AppSettings, to new: AppSettings) {
+        if !new.output.showPreview && old.output.showPreview { preview.hide() }
         if old.theme != new.theme { ThemeApplier.apply(new.theme) }
         if old.hotkeys != new.hotkeys { applyHotkeys() }
         if old.advanced != new.advanced {

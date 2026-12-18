@@ -6,6 +6,13 @@ import KKCore
 @MainActor
 final class HistoryController {
     private(set) var store: HistoryStore
+    private var generation = UUID()
+
+    func clear() {
+        generation = UUID()
+        store.removeAll()
+        NotificationCenter.default.post(name: .kkHistoryDidChange, object: nil)
+    }
 
     init(limit: Int) {
         store = HistoryStore(root: Paths.historyDirectory, limit: limit)
@@ -20,11 +27,14 @@ final class HistoryController {
         let finalImage = result.image
         let original = result.original
         let entry = HistoryEntry(date: result.date, pixelRect: result.pixelRect, displayID: result.display.id,
-                                 displayFrame: result.display.frame, displayScale: result.display.scale)
+                                 displayFrame: result.display.frame, displayScale: result.display.scale,
+                                 outputSize: CGSize(width: finalImage.width, height: finalImage.height))
+        let current = generation
         Task.detached(priority: .utility) {
             let finalData = ImageCodec.png(finalImage)
-            let originalData = ImageCodec.png(original)
+            let originalData = original === finalImage ? finalData : ImageCodec.png(original)
             await MainActor.run {
+                guard self.generation == current else { return }
                 guard let finalData, let originalData else {
                     Log.app.error("历史记录编码失败")
                     return

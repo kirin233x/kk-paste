@@ -7,7 +7,7 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
     private static var open: [RecognitionWindowController] = []
     private let textView = NSTextView()
     private var original = ""
-    private var unwrapped = false
+    private var source: CGImage?
 
     enum Kind { case text, barcode }
 
@@ -24,6 +24,7 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private init(content: String, kind: Kind, image: CGImage?) {
+        source = image
         original = content
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -59,6 +60,7 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         textView.isEditable = true
+        textView.allowsUndo = true
         textView.isRichText = kind == .barcode
         textView.font = .systemFont(ofSize: 14)
         textView.isAutomaticLinkDetectionEnabled = false
@@ -93,6 +95,9 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
         if kind == .text {
             let unwrap = NSButton(checkboxWithTitle: "合并换行", target: self, action: #selector(toggleUnwrap(_:)))
             buttons.insert(unwrap, at: 0)
+            if image != nil {
+                buttons.insert(NSButton(title: "自动识别语言", target: self, action: #selector(autoDetect)), at: 0)
+            }
         }
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -135,15 +140,29 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
         textView.textStorage?.setAttributedString(out)
     }
 
+    @objc private func autoDetect() {
+        if let source { RecognitionRunner.ocr(source, automatic: true) }
+    }
+
     @objc private func copyAll() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(textView.string, forType: .string)
-        Toast.show("已复制识别结果")
+        let copied = NSPasteboard.general.setString(textView.string, forType: .string)
+        Toast.show(copied ? "已复制识别结果" : "未能写入剪贴板")
     }
 
     @objc private func toggleUnwrap(_ sender: NSButton) {
-        unwrapped = sender.state == .on
-        textView.string = unwrapped ? TextLayout.unwrap(original) : original
+        if sender.state == .on {
+            original = textView.string
+            textView.string = TextLayout.unwrap(original)
+        } else {
+            if textView.string != TextLayout.unwrap(original),
+               !Alerts.confirm(title: "恢复合并前的文字？", message: "合并后做的修改会丢失。", confirm: "恢复", cancel: "保留修改") {
+                sender.state = .on
+                return
+            }
+            textView.string = original
+        }
+        textView.undoManager?.removeAllActions(withTarget: textView)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -154,14 +173,17 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
 /// OCR / 条码的统一入口：执行识别并展示结果或明确的失败提示。
 @MainActor
 enum RecognitionRunner {
-    static func ocr(_ image: CGImage) {
+    static func ocr(_ image: CGImage, automatic: Bool = false) {
         Toast.show("正在识别文字…", duration: 30)
         Task { @MainActor in
             do {
-                let text = try await Recognizer.recognizeText(in: image)
+                var text = try await Recognizer.recognizeText(in: image, automatic: automatic)
+                if text.isEmpty && !automatic {
+                    text = try await Recognizer.recognizeText(in: image, automatic: true)
+                }
                 Toast.hide()
                 if text.isEmpty {
-                    Alerts.show(title: "未识别到文字", message: "图片中没有检测到可识别的文字（支持简体中文与英文）。")
+                    Alerts.show(title: "未识别到文字", message: "已尝试自动检测语言，图片中没有检测到可识别的文字。")
                 } else {
                     RecognitionWindowController.show(text, kind: .text, image: image)
                 }
