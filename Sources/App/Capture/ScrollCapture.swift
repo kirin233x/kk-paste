@@ -13,6 +13,8 @@ final class ScrollCapture: NSObject {
     private var region = CGRect.zero
     private var appName = ""
     private var busy = false
+    private var awaitingFrame = false
+    private var finishAfterFrame = false
     private var autoTask: Task<Void, Never>?
     private lazy var autoButton = NSButton(title: "自动滚动", target: self, action: #selector(toggleAuto))
     private lazy var finishButton = NSButton(title: "完成并复制", target: self, action: #selector(finish))
@@ -80,6 +82,8 @@ final class ScrollCapture: NSObject {
     private func stopAuto() {
         autoTask?.cancel()
         autoTask = nil
+        awaitingFrame = false
+        finishAfterFrame = false
         autoButton.title = "自动滚动"
     }
 
@@ -89,7 +93,7 @@ final class ScrollCapture: NSObject {
             message.stringValue = "已停止自动滚动，保留 \(stitcher.count) 屏，可手动接图"
             return
         }
-        guard !busy, let display, let target else { message.stringValue = "请手动滚动并接下一屏"; return }
+        guard !busy, !awaitingFrame, let display, let target else { message.stringValue = "请手动滚动并接下一屏"; return }
         guard AXIsProcessTrusted() else { message.stringValue = "自动滚动需要辅助功能权限，仍可手动接图"; return }
         autoButton.title = "停止滚动"
         let vertical = stitcher.axis == .down
@@ -109,9 +113,14 @@ final class ScrollCapture: NSObject {
                 }
                 event.location = targetPoint
                 event.flags = []
+                awaitingFrame = true
                 event.postToPid(target.pid)
                 try? await Task.sleep(nanoseconds: 620_000_000)
-                guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
+                guard !Task.isCancelled else { return }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else {
+                    message.stringValue = "前台窗口已变化，自动滚动停止"
+                    return
+                }
                 let count = stitcher.count
                 await sample(automatic: true)
                 guard count < stitcher.count else { return }
@@ -121,15 +130,28 @@ final class ScrollCapture: NSObject {
     }
 
     @objc func append() {
-        guard autoTask == nil, !busy else { return }
-        Task { @MainActor in await sample() }
+        guard autoTask == nil, !busy, !awaitingFrame, let panel else { return }
+        awaitingFrame = true
+        Task { @MainActor in
+            guard self.panel === panel else { return }
+            await sample()
+        }
     }
 
     private func sample(automatic: Bool = false) async {
         guard let panel, let display, !busy else { return }
         busy = true
         message.stringValue = "正在匹配…"
-        defer { if self.panel === panel { busy = false } }
+        var matched = false
+        defer {
+            if self.panel === panel {
+                busy = false
+                awaitingFrame = false
+                let requested = finishAfterFrame
+                finishAfterFrame = false
+                if requested && matched { finish() }
+            }
+        }
         // 惯性滚动、懒加载或滚动条浮现时，等待页面稳定再采一次，不重复发送滚轮事件。
         for attempt in 0...1 {
             guard self.panel === panel, !Task.isCancelled else { return }
@@ -149,6 +171,7 @@ final class ScrollCapture: NSObject {
                 let next = try await captureNext(display, current: stitcher)
                 guard self.panel === panel, !Task.isCancelled else { return }
                 stitcher = next
+                matched = true
                 let mode = next.needsFileExport ? "完成后保存原尺寸 PNG" : "可继续滚动"
                 finishButton.title = next.needsFileExport ? "保存并复制 PNG" : "完成并复制"
                 message.stringValue = "已拼接 \(next.count) 屏 · \(next.length) px，\(mode)"
@@ -161,6 +184,7 @@ final class ScrollCapture: NSObject {
                     try? await Task.sleep(nanoseconds: 320_000_000)
                     continue
                 }
+                matched = failure == .unchanged
                 message.stringValue = automatic && failure == .unchanged
                     ? "画面未变化，可能已到底或窗口不响应自动滚动" : error.localizedDescription
                 return
@@ -191,6 +215,12 @@ final class ScrollCapture: NSObject {
     }
 
     @objc private func finish() {
+        // 先等已经发出的滚轮或手动接图完成，防止丢掉最后一屏或吞掉完成按钮。
+        if awaitingFrame {
+            finishAfterFrame = true
+            message.stringValue = "正在确认最后一屏…"
+            return
+        }
         stopAuto()
         guard let panel, let display, !busy else { return }
         busy = true

@@ -199,12 +199,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let f = DateFormatter()
             f.dateFormat = "MM-dd HH:mm:ss"
             for (i, e) in entries.enumerated() {
-                let title = "\(i + 1).  \(Int(e.pixelRect.width))×\(Int(e.pixelRect.height))   \(f.string(from: e.date))"
+                let title = "\(i + 1).  \(Int(e.imageSize.width))×\(Int(e.imageSize.height))   \(f.string(from: e.date))"
                 let thumb = app.history.thumbnail(at: i, maxPixel: 160)
-                let copyItem = ClosureMenuItem(title, image: thumb) { [weak self] in self?.app.history.copy(at: i) }
+                let copyItem = ClosureMenuItem(title, image: thumb) { [weak self] in
+                    guard let app = self?.app, let index = app.history.entries.firstIndex(where: { $0.id == e.id }) else { return }
+                    app.history.copy(at: index)
+                }
                 sub.addItem(copyItem)
                 let pinItem = ClosureMenuItem("贴出 " + title, modifiers: .option, image: thumb) { [weak self] in
-                    self?.app.pinHistory(at: i)
+                    guard let app = self?.app, let index = app.history.entries.firstIndex(where: { $0.id == e.id }) else { return }
+                    app.pinHistory(at: index)
                 }
                 pinItem.isAlternate = true
                 sub.addItem(pinItem)
@@ -214,8 +218,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 sub.add("在 Finder 中显示") { NSWorkspace.shared.open(Paths.historyDirectory) }
                 sub.add("清空截图历史") { [weak self] in
                     if Alerts.confirm(title: "清空截图历史？", message: "将删除磁盘上保存的全部历史截图。", confirm: "清空") {
-                        self?.app.history.store.removeAll()
-                        NotificationCenter.default.post(name: .kkHistoryDidChange, object: nil)
+                        self?.app.history.clear()
                     }
                 }
             }

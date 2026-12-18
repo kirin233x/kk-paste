@@ -7,7 +7,6 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
     private static var open: [RecognitionWindowController] = []
     private let textView = NSTextView()
     private var original = ""
-    private var unwrapped = false
     private var source: CGImage?
 
     enum Kind { case text, barcode }
@@ -61,6 +60,7 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         textView.isEditable = true
+        textView.allowsUndo = true
         textView.isRichText = kind == .barcode
         textView.font = .systemFont(ofSize: 14)
         textView.isAutomaticLinkDetectionEnabled = false
@@ -146,13 +146,23 @@ final class RecognitionWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func copyAll() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(textView.string, forType: .string)
-        Toast.show("已复制识别结果")
+        let copied = NSPasteboard.general.setString(textView.string, forType: .string)
+        Toast.show(copied ? "已复制识别结果" : "未能写入剪贴板")
     }
 
     @objc private func toggleUnwrap(_ sender: NSButton) {
-        unwrapped = sender.state == .on
-        textView.string = unwrapped ? TextLayout.unwrap(original) : original
+        if sender.state == .on {
+            original = textView.string
+            textView.string = TextLayout.unwrap(original)
+        } else {
+            if textView.string != TextLayout.unwrap(original),
+               !Alerts.confirm(title: "恢复合并前的文字？", message: "合并后做的修改会丢失。", confirm: "恢复", cancel: "保留修改") {
+                sender.state = .on
+                return
+            }
+            textView.string = original
+        }
+        textView.undoManager?.removeAllActions(withTarget: textView)
     }
 
     func windowWillClose(_ notification: Notification) {

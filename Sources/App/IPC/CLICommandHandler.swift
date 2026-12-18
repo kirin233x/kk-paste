@@ -167,7 +167,9 @@ final class CLICommandHandler {
         }
         if !interactive {
             if o.clipboard {
-                app.output.copy(result.image, appName: result.appName)
+                guard app.output.copy(result.image, appName: result.appName) else {
+                    return .failure("无法写入剪贴板")
+                }
                 done.append("已复制")
             }
             if o.pin {

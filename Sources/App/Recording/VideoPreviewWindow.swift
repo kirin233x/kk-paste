@@ -325,7 +325,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func copyGIF() {
-        let dir = Paths.tempDirectory.appendingPathComponent("clipboard-gif", isDirectory: true)
+        let dir = Paths.tempDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dest = dir.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".gif")
         runExport(to: dest) { [weak self] out in
@@ -335,7 +335,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
             item.setString(out.absoluteString, forType: .fileURL)
             item.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([item])
+            guard NSPasteboard.general.writeObjects([item]) else { throw RecordingError.failed("未能写入剪贴板") }
             self?.finished("GIF 已复制到剪贴板（\(GIFPlanner.formatBytes(data.count))）")
         }
     }

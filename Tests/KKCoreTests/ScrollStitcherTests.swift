@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import ImageIO
 import KKCore
 
 final class ScrollStitcherTests: XCTestCase {
@@ -107,6 +108,26 @@ final class ScrollStitcherTests: XCTestCase {
             let result = try s.render()
             let expected = try page(0, length: 1452, horizontal: horizontal)
             try assertPixels(result, equalTo: expected)
+        }
+    }
+
+    func testStitchedFileMatchesRenderedPixelsIncludingSeams() throws {
+        for horizontal in [true, false] {
+            var stitcher = ScrollStitcher(axis: horizontal ? .right : .down)
+            for offset in [0, 274, 283, 616] { try stitcher.append(page(offset, horizontal: horizontal)) }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try stitcher.exportPNG(to: file)
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+            let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let reference = try page(0, length: 1256, horizontal: horizontal)
+            XCTAssertEqual(decoded.width, reference.width)
+            XCTAssertEqual(decoded.height, reference.height)
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: decoded.width, height: decoded.height,
+                bitsPerComponent: 8, bytesPerRow: decoded.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(decoded, in: CGRect(x: 0, y: 0, width: decoded.width, height: decoded.height))
+            try assertPixels(XCTUnwrap(ctx.makeImage()), equalTo: reference)
         }
     }
 

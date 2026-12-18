@@ -57,7 +57,8 @@ final class QuickAccess {
             case .printPages: ImageActions.printPages(result.image)
             case .barcode: RecognitionRunner.barcodes(result.image)
             case .close, .reveal, .open: break
-            case .copy: self.app.output.copy(result.image, appName: result.appName)
+            case .copy:
+                if !self.app.output.copy(result.image, appName: result.appName) { Toast.show("未能写入剪贴板") }
             case .save: self.app.output.saveWithPanel(result.image, appName: result.appName)
             case .pin: self.app.pins.edit(result.image, document: nil, editing: false)
             case .edit: self.app.pins.edit(result.original, document: result.annotations)

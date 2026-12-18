@@ -480,13 +480,18 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         refreshAll()
     }
 
-    private func copyColor() {
+    @discardableResult
+    func copyColor() -> String? {
         guard let cursor, let color = PixelSampler.color(in: displays[cursor.display].image,
-                                                         at: pixel(cursor.point, display: cursor.display)) else { return }
+                                                         at: pixel(cursor.point, display: cursor.display)) else { return nil }
         let text = colorFormat.string(for: color)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        guard NSPasteboard.general.setString(text, forType: .string) else {
+            showHint("未能写入剪贴板")
+            return nil
+        }
         showHint("已复制 \(text)")
+        return text
     }
 
     func showHint(_ text: String) {

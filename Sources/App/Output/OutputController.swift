@@ -150,8 +150,7 @@ final class OutputController {
             try Self.encode(image, format: output.format, quality: output.quality).write(to: url, options: .atomic)
             let pb = NSPasteboard.general
             pb.clearContents()
-            pb.writeObjects([url as NSURL])
-            return true
+            return pb.writeObjects([url as NSURL])
         } catch {
             Alerts.show(title: "复制为文件失败", message: error.localizedDescription)
             return false

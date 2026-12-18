@@ -49,6 +49,24 @@ final class ScrollOutputTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), original)
     }
 
+    func testCancellationLeavesNoPartialOutput() async throws {
+        let dest = try destination()
+        let original = Data([8, 9])
+        try original.write(to: dest)
+        let job = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            let pixels = try ScrollPixels(width: 2, height: 2, bytes: Data(repeating: 255, count: 16), spill: false)
+            try ScrollPNG.write([pixels], vertical: true, to: dest)
+        }
+        do {
+            try await job.value
+            XCTFail("已取消的导出不能成功")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: dest), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path),
+                       [dest.lastPathComponent])
+    }
+
     @MainActor func testDragOffersOneReadableFileAndPNG() throws {
         let dest = try destination()
         let tile = try ScrollPixels(width: 1, height: 1, bytes: Data([0,30,50,255]), spill: false)
@@ -60,7 +78,10 @@ final class ScrollOutputTests: XCTestCase {
             let pasteboard = NSPasteboard.withUniqueName()
             defer { pasteboard.releaseGlobally() }
             let item = try PNGTransfer.item(for: file)
-            XCTAssertTrue(pasteboard.writeObjects([item]))
+            let drag = NSDraggingItem(pasteboardWriter: item)
+            let writer = try XCTUnwrap(drag.item as? NSPasteboardItem)
+            XCTAssertEqual(writer.types.first, .fileURL)
+            XCTAssertTrue(pasteboard.writeObjects([writer]))
             XCTAssertEqual(pasteboard.pasteboardItems?.count, 1)
             XCTAssertEqual(pasteboard.data(forType: .png), bytes)
             let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]

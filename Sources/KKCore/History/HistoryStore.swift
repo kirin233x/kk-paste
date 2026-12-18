@@ -77,6 +77,9 @@ public struct HistoryEntry: Codable, Equatable, Identifiable {
     public var date: Date
     /// 选区（所在显示器像素坐标，左上原点）。
     public var pixelRect: CGRect
+    /// 长图和背景排版的成图尺寸可能与重截选区不同。旧记录沿用选区尺寸。
+    public var outputSize: CGSize?
+    public var imageSize: CGSize { outputSize ?? pixelRect.size }
     public var displayID: UInt32
     /// 当时显示器的 AppKit 全局 frame 与缩放。
     public var displayFrame: CGRect
@@ -85,10 +88,11 @@ public struct HistoryEntry: Codable, Equatable, Identifiable {
     public var folder: String
 
     public init(id: UUID = UUID(), date: Date = Date(), pixelRect: CGRect, displayID: UInt32,
-                displayFrame: CGRect, displayScale: CGFloat, folder: String? = nil) {
+                displayFrame: CGRect, displayScale: CGFloat, folder: String? = nil, outputSize: CGSize? = nil) {
         self.id = id
         self.date = date
         self.pixelRect = pixelRect
+        self.outputSize = outputSize
         self.displayID = displayID
         self.displayFrame = displayFrame
         self.displayScale = displayScale
@@ -167,7 +171,11 @@ public final class HistoryStore {
             try? fileManager.removeItem(at: dir)
             throw error
         }
-        delete(buffer.push(entry))
+        // PNG 在后台编码，大图可能晚于后截的小图完成。先按截图时间插入，再淘汰。
+        var ordered = buffer.items
+        let index = ordered.firstIndex { $0.date <= entry.date } ?? ordered.endIndex
+        ordered.insert(entry, at: index)
+        delete(buffer.restore(ordered))
         return entry
     }
 

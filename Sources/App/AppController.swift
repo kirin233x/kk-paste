@@ -91,8 +91,8 @@ final class AppController {
             var outs = AnnotationToolbar.Outputs()
             outs.copy = { [weak self, weak session] in
                 if NSEvent.modifierFlags.contains(.option), let result = session?.makeResult() {
-                    self?.output.copy(result.image)
-                    session?.showHint("已复制，可继续标注")
+                    let ok = self?.output.copy(result.image) == true
+                    session?.showHint(ok ? "已复制，可继续标注" : "未能写入剪贴板")
                 } else { session?.perform(.copy) }
             }
             outs.save = { [weak session] in session?.perform(.save) }
@@ -134,8 +134,7 @@ final class AppController {
                 session.mouseInterceptor = { [weak session] kind, _, _, _ in
                     guard let session else { return false }
                     if kind == .down {
-                        session.perform(.copyColor)
-                        let text = NSPasteboard.general.string(forType: .string) ?? ""
+                        guard let text = session.copyColor() else { return true }
                         session.cancel()
                         if !text.isEmpty { Toast.show("已复制颜色 \(text)") }
                     }
@@ -288,8 +287,7 @@ final class AppController {
             }
             outs.copy = { [weak self, weak pin] in
                 guard let self, let img = pin?.renderedImage() else { return }
-                self.output.copy(img, appName: "")
-                Toast.show("已复制")
+                Toast.show(self.output.copy(img) ? "已复制" : "未能写入剪贴板")
             }
             outs.save = { [weak self, weak pin] in
                 guard let self, let img = pin?.renderedImage() else { return }
@@ -305,7 +303,8 @@ final class AppController {
         }
     }
 
-    func handleCaptureResult(_ action: CaptureOutputAction, _ input: CaptureResult) {
+    @discardableResult
+    func handleCaptureResult(_ action: CaptureOutputAction, _ input: CaptureResult) -> Bool {
         var result = input
         if action != .pin, settings.settings.output.applyLayout, !NSEvent.modifierFlags.contains(.shift),
            let preset = settings.settings.output.layoutPreset {
@@ -322,10 +321,12 @@ final class AppController {
             let copied = output.copy(result.image, appName: result.appName)
             if settings.settings.output.showPreview { preview.show(result) }
             if !copied { Toast.show("未能复制截图，请从截图历史重试") }
+            return copied
         case .save: output.saveWithPanel(result.image, appName: result.appName)
         case .pin: pins.pin(result: result)
-        case .cancel: break
+        case .cancel: return false
         }
+        return true
     }
 
     /// ⇧F1：直接截取上一次的区域并复制。
@@ -339,7 +340,7 @@ final class AppController {
         Task { @MainActor in
             do {
                 let result = try await capture.captureSilently(display: last.displayID, pixelRect: last.pixelRect)
-                handleCaptureResult(.copy, result)
+                guard handleCaptureResult(.copy, result) else { return }
                 Toast.show("已截取上一次的区域（\(Int(result.pixelRect.width))×\(Int(result.pixelRect.height))）")
             } catch {
                 Alerts.show(title: "截屏失败", message: error.localizedDescription)

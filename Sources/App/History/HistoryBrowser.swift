@@ -33,14 +33,14 @@ private struct BrowserView: View {
 
     private func caption(_ e: HistoryEntry) -> String {
         let date = e.date.formatted(date: .numeric, time: .shortened)
-        return "\(date)   \(Int(e.pixelRect.width))×\(Int(e.pixelRect.height))"
+        return "\(date)   \(Int(e.imageSize.width))×\(Int(e.imageSize.height))"
     }
     private var visible: [HistoryEntry] {
         items.filter { e in
             if !search.isEmpty && !caption(e).localizedCaseInsensitiveContains(search) { return false }
             if filter == 1 { return Calendar.current.isDateInToday(e.date) }
-            if filter == 2 { return e.pixelRect.width >= e.pixelRect.height }
-            if filter == 3 { return e.pixelRect.width < e.pixelRect.height }
+            if filter == 2 { return e.imageSize.width >= e.imageSize.height }
+            if filter == 3 { return e.imageSize.width < e.imageSize.height }
             return true
         }
     }
@@ -66,7 +66,7 @@ private struct BrowserView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                TextField("按日期、时间或选区尺寸查找", text: $search)
+                TextField("按日期、时间或图片尺寸查找", text: $search)
                 Picker("", selection: $filter) {
                     Text("全部").tag(0)
                     Text("今天").tag(1)
