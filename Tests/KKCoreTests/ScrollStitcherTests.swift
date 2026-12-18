@@ -3,6 +3,23 @@ import CoreGraphics
 import KKCore
 
 final class ScrollStitcherTests: XCTestCase {
+    // Core Graphics 自动分配的行尾可能有对齐填充，只比较实际 RGBA 像素。
+    private func assertPixels(_ result: CGImage, equalTo expected: CGImage) throws {
+        guard result.width == expected.width, result.height == expected.height,
+              result.bitsPerPixel == 32, expected.bitsPerPixel == 32 else {
+            return XCTFail("图像尺寸或像素格式不一致")
+        }
+        let actual = try XCTUnwrap(result.dataProvider?.data) as Data
+        let reference = try XCTUnwrap(expected.dataProvider?.data) as Data
+        let bytes = expected.width * 4
+        for y in 0..<expected.height {
+            let a = y * result.bytesPerRow, b = y * expected.bytesPerRow
+            if actual[a..<(a + bytes)] != reference[b..<(b + bytes)] {
+                return XCTFail("第 \(y) 行像素不一致")
+            }
+        }
+    }
+
     private func pattern(horizontal: Bool, period: Int = 320) throws -> CGImage {
         let w = horizontal ? 320 : 96, h = horizontal ? 96 : 320
         let c = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -33,8 +50,7 @@ final class ScrollStitcherTests: XCTestCase {
             XCTAssertEqual(s.count, 3)
             XCTAssertEqual(result.width, original.width)
             XCTAssertEqual(result.height, original.height)
-            XCTAssertEqual(try XCTUnwrap(result.dataProvider?.data) as Data,
-                           try XCTUnwrap(original.dataProvider?.data) as Data)
+            try assertPixels(result, equalTo: original)
         }
     }
 
@@ -90,8 +106,7 @@ final class ScrollStitcherTests: XCTestCase {
             }
             let result = try s.render()
             let expected = try page(0, length: 1452, horizontal: horizontal)
-            XCTAssertEqual(try XCTUnwrap(result.dataProvider?.data) as Data,
-                           try XCTUnwrap(expected.dataProvider?.data) as Data)
+            try assertPixels(result, equalTo: expected)
         }
     }
 
