@@ -53,7 +53,9 @@ final class CaptureCoordinator {
         Task { @MainActor in
             defer { starting = false }
             do {
-                let displays = try await capturer.captureAllDisplays(showsCursor: purpose != .scrollDown && purpose != .scrollRight && captureSettings.showsCursor)
+                let scrolling = purpose == .scrollDown || purpose == .scrollRight
+                let displays = try await capturer.captureAllDisplays(showsCursor: !scrolling && captureSettings.showsCursor,
+                                                                      excludingOwnWindows: scrolling)
                 let t1 = CFAbsoluteTimeGetCurrent()
                 let session = CaptureSession(displays: displays, settings: captureSettings)
                 session.onFinish = { [weak self] action, result in self?.finish(action, result) }

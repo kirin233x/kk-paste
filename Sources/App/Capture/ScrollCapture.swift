@@ -51,7 +51,7 @@ final class ScrollCapture: NSObject {
         message.frame = NSRect(x: 10, y: 50, width: 420, height: 22)
         message.alignment = .center
         message.font = .systemFont(ofSize: 13, weight: .medium)
-        message.stringValue = (axis == .down ? "向下" : "向右") + "滚动半屏，停稳后点「接下一屏」或再次按快捷键"
+        message.stringValue = (axis == .down ? "向下" : "向右") + "滚动约 1/3 屏，再点「接下一屏」，或直接点「自动滚动」"
         view.addSubview(message)
         let buttons = NSStackView(views: [
             NSButton(title: "取消", target: self, action: #selector(cancel)),
@@ -75,13 +75,17 @@ final class ScrollCapture: NSObject {
     }
 
     @objc private func toggleAuto() {
-        if autoTask != nil { stopAuto(); return }
+        if autoTask != nil {
+            stopAuto()
+            message.stringValue = "已停止自动滚动，保留 \(stitcher.count) 屏，可手动接图"
+            return
+        }
         guard !busy, let display, let target else { message.stringValue = "请手动滚动并接下一屏"; return }
         guard AXIsProcessTrusted() else { message.stringValue = "自动滚动需要辅助功能权限，仍可手动接图"; return }
         autoButton.title = "停止滚动"
         let vertical = stitcher.axis == .down
         let extent = vertical ? region.height : region.width
-        let step = -Int32(max(12, extent / display.scale * 0.42))
+        let step = -Int32(max(12, extent / display.scale * 0.32))
         autoTask = Task { @MainActor in
             defer { if !Task.isCancelled { stopAuto() } }
             while !Task.isCancelled && active {
@@ -100,7 +104,7 @@ final class ScrollCapture: NSObject {
                 try? await Task.sleep(nanoseconds: 620_000_000)
                 guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
                 let count = stitcher.count
-                await sample()
+                await sample(automatic: true)
                 guard count < stitcher.count else { return }
                 try? await Task.sleep(nanoseconds: 180_000_000)
             }
@@ -112,31 +116,57 @@ final class ScrollCapture: NSObject {
         Task { @MainActor in await sample() }
     }
 
-    private func sample() async {
+    private func sample(automatic: Bool = false) async {
         guard let panel, let display, !busy else { return }
-        guard NSScreen.screens.contains(where: { $0.displayInfo == display }) else {
-            message.stringValue = "显示器已变化，请完成或取消"
-            return
-        }
         busy = true
         message.stringValue = "正在匹配…"
-        let current = stitcher
         defer { if self.panel === panel { busy = false } }
-        do {
-            let full = try await capturer.capture(display: display, showsCursor: false, excludingOwnWindows: true)
-            guard self.panel === panel else { return }
-            guard let crop = full.cropping(to: region) else { throw ScrollStitcher.Failure.size }
-            let next = try await Task.detached(priority: .userInitiated) {
-                var next = current
-                try next.append(crop)
-                return next
-            }.value
+        // 惯性滚动、懒加载或滚动条浮现时，等待页面稳定再采一次，不重复发送滚轮事件。
+        for attempt in 0...1 {
             guard self.panel === panel, !Task.isCancelled else { return }
-            stitcher = next
-            message.stringValue = "已拼接 \(next.count) 屏 · \(next.length) px，可继续滚动"
-        } catch {
-            if self.panel === panel { message.stringValue = error.localizedDescription }
+            guard NSScreen.screens.contains(where: { $0.displayInfo == display }) else {
+                message.stringValue = "显示器已变化，请完成或取消"
+                return
+            }
+            if automatic, let target {
+                let hit = WindowList.window(at: targetPoint, in: WindowList.onScreenWindows())
+                guard hit?.windowID == target.windowID, hit?.frame == target.frame,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else {
+                    message.stringValue = "目标窗口已变化，自动滚动停止"
+                    return
+                }
+            }
+            do {
+                let next = try await captureNext(display, current: stitcher)
+                guard self.panel === panel, !Task.isCancelled else { return }
+                stitcher = next
+                message.stringValue = "已拼接 \(next.count) 屏 · \(next.length) px，可继续滚动"
+                return
+            } catch {
+                guard self.panel === panel, !Task.isCancelled else { return }
+                let failure = error as? ScrollStitcher.Failure
+                if attempt == 0, failure == .mismatch || failure == .unchanged {
+                    message.stringValue = "等待页面停稳后重试…"
+                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    continue
+                }
+                message.stringValue = automatic && failure == .unchanged
+                    ? "画面未变化，可能已到底或窗口不响应自动滚动" : error.localizedDescription
+                return
+            }
         }
+    }
+
+    private func captureNext(_ display: DisplayInfo, current: ScrollStitcher) async throws -> ScrollStitcher {
+        let rect = region
+        let full = try await capturer.capture(display: display, showsCursor: false, excludingOwnWindows: true)
+        try Task.checkCancellation()
+        guard let crop = full.cropping(to: rect) else { throw ScrollStitcher.Failure.size }
+        return try await Task.detached(priority: .userInitiated) {
+            var next = current
+            try next.append(crop)
+            return next
+        }.value
     }
 
     @objc private func cancel() {

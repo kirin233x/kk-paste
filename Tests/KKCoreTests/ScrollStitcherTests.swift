@@ -47,4 +47,62 @@ final class ScrollStitcherTests: XCTestCase {
         XCTAssertThrowsError(try s.append(XCTUnwrap(pattern(horizontal: false).cropping(to: rect))))
         XCTAssertEqual(s.count, 1)
     }
+
+    // 用定宽文字行、固定工具栏和底栏模拟一整页。横向时转置所有像素。
+    // 每次根据原始文档坐标绘制，预期长图独立生成，不依赖拼接结果。
+    private func page(_ offset: Int, length: Int = 640, horizontal: Bool = false,
+                      sidebar: Bool = false, hover: Bool = false) throws -> CGImage {
+        let w = horizontal ? length : 960, h = horizontal ? 960 : length
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        func fill(_ x: Int, _ y: Int, _ width: Int, _ height: Int, _ value: CGFloat) {
+            ctx.setFillColor(CGColor(srgbRed: value, green: value, blue: value, alpha: 1))
+            let rect = horizontal ? CGRect(x: y, y: h - x - width, width: height, height: width)
+                                  : CGRect(x: x, y: h - y - height, width: width, height: height)
+            ctx.fill(rect)
+        }
+        fill(0, 0, 960, length, 1)
+        for i in 0..<120 {
+            let y = i * 27 - offset
+            for word in 0..<(3 + (i * 7 % 5)) {
+                let size = 24 + ((i + 5) * (word + 17) % 59)
+                fill(235 + word * 93, y, size, 12, 0.14)
+                fill(235 + word * 93, y + 4, size / 2, 2, 0.73)
+            }
+        }
+        if sidebar {
+            fill(0, 0, 220, length, 0.24)
+            for i in 0..<24 { fill(24, i * 31, 100 + i, 12, 0.91) }
+        }
+        fill(0, 0, 960, 88, 0.09)
+        fill(0, length - 57, 960, 57, 0.36)
+        if hover { fill(351, 238, 123, 16, 0.44) }
+        return try XCTUnwrap(ctx.makeImage())
+    }
+
+    func testPinnedBarsAppearOnlyOnceAndNoRowsAreLost() throws {
+        for horizontal in [false, true] {
+            var s = ScrollStitcher(axis: horizontal ? .right : .down)
+            for offset in [0, 274, 283, 616, 797, 812] {
+                try s.append(page(offset, horizontal: horizontal))
+                XCTAssertEqual(s.length, 640 + offset)
+            }
+            let result = try s.render()
+            let expected = try page(0, length: 1452, horizontal: horizontal)
+            XCTAssertEqual(try XCTUnwrap(result.dataProvider?.data) as Data,
+                           try XCTUnwrap(expected.dataProvider?.data) as Data)
+        }
+    }
+
+    func testSidebarHoverAndRecoveryFromOverscroll() throws {
+        var s = ScrollStitcher(axis: .down)
+        try s.append(page(0, sidebar: true))
+        XCTAssertThrowsError(try s.append(page(800, sidebar: true)))
+        XCTAssertEqual(s.count, 1)
+        try s.append(page(218, sidebar: true, hover: true))
+        try s.append(page(442, sidebar: true))
+        XCTAssertEqual(s.count, 3)
+        XCTAssertEqual(try s.render().height, 1082)
+    }
 }
