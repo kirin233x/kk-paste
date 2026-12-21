@@ -64,6 +64,9 @@
 | 另存为记住上次目录 | 图片、长图、贴图批量导出共用 output.lastPanelDirectory；视频、GIF 用 recording.lastPanelDirectory；目录不存在时回落到保存目录（PanelDirectory，单元测试） | 纯逻辑有测试 |
 | 单独截取活动窗口闪退 | 崩溃报告定位：`SCStreamConfiguration.backgroundColor` 是 assign 属性，传入的临时 `CGColor(gray:alpha:)` 赋值后即被释放，ScreenCaptureKit 复制配置时访问野指针（EXC_BAD_ACCESS，CGColorCreateCopy）。改用永不释放的 `CGColor.clear`。另对窗口尺寸为 0 / 在屏幕外加了防护 | 已修复，未在真机复测 |
 | 工具栏拖动 | 工具栏左侧有拖动把手，按住把手或空白处可移动；截图 / 白板中位置保留到重新选区，贴图标注中跟随贴图 | 未在真机验证 |
+| 背景与拼图文字被折叠 | 右侧设置栏加宽到 340 pt 并改为分组表单（内容多时自身滚动），左侧图片管理按钮分两行，窗口可调整大小（最小 860×600） | 未在真机验证 |
+| 打开截图工程沿用拼图的目录 | 截图工程保存 / 打开都固定从 `~/Library/Application Support/kkpaste/Projects` 开始；该目录按历史保留天数自动清理（保存对话框里有提示）。不能放进 History 目录：那里的非历史文件在启动时会被当作残留删除 | 未在真机验证 |
+| 白板入口太深 | 白板、透明白板移回菜单「截图」分区第一层 | — |
 | 菜单慢、分类不清 | 菜单按「截图 / 录制 / 贴图 / 历史 / 工具」分区并加标题；不常用项收进子菜单；历史子菜单改为打开时才生成，缩略图内存缓存 | 未在真机验证 |
 
 ## 单元测试覆盖（KKCore）

@@ -153,6 +153,7 @@ xcodebuild -project kkpaste.xcodeproj -scheme kkpaste -destination 'platform=mac
 - 设置：`~/Library/Application Support/kkpaste/settings.json`（可在「设置 → 高级」中导入 / 导出）
 - 截图历史：`~/Library/Application Support/kkpaste/History/`
 - 贴图历史：`~/Library/Application Support/kkpaste/PinHistory/`
+- 截图工程（.kkshot）默认目录：`~/Library/Application Support/kkpaste/Projects/`，与历史一样按保留天数自动清理；要长期保留请另选位置保存。
 - 截图历史和贴图历史默认只保留 3 天，过期自动删除（启动时及之后每小时检查，可在「设置 → 截图 → 历史」改为 1 / 7 / 30 天或不按时间清理）；临时文件（复制为文件、分享等）超过 1 天自动删除。保存到你自己目录的图片和录屏不会被清理。
 - 默认保存目录：截图 `~/Pictures/kkpaste`，录屏 `~/Movies/kkpaste`
 

@@ -17,6 +17,11 @@ public enum Paths {
         applicationSupport.appendingPathComponent("PinHistory", isDirectory: true)
     }
 
+    /// 截图工程（.kkshot）的默认目录；与历史一样按保留天数自动清理。
+    public static var projectsDirectory: URL {
+        applicationSupport.appendingPathComponent("Projects", isDirectory: true)
+    }
+
     public static var tempDirectory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("kkpaste", isDirectory: true)
     }

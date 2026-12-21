@@ -130,15 +130,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         addAction(menu, "截取活动窗口", .captureActiveWindow)
         addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow)
         addAction(menu, "截取上一次的区域", .captureLastRegion)
+        addAction(menu, "白板", .whiteboard)
+        addAction(menu, "透明白板", .transparentWhiteboard)
         menu.submenu("更多截图方式") { sub in
             addAction(sub, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
             addAction(sub, "指定尺寸截图…", .captureFixedSize)
             sub.addItem(.separator())
             addAction(sub, "滚动截图（向下）", .scrollDown)
             addAction(sub, "滚动截图（向右）", .scrollRight)
-            sub.addItem(.separator())
-            addAction(sub, "白板", .whiteboard)
-            addAction(sub, "透明白板", .transparentWhiteboard)
         }
 
         // 录制

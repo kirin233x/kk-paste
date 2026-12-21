@@ -19,7 +19,8 @@ enum ShotProjectIO {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         panel.nameFieldStringValue = "截图.kkshot"
-        panel.message = "工程包含未打码的底图和可移除的标注。对外分享请导出普通图片。"
+        panel.directoryURL = defaultDirectory()
+        panel.message = "默认存到 kkpaste 的截图工程目录，与截图历史一样按设置的天数自动清理；要长期保留请选择其他位置。工程包含未打码的底图，对外分享请导出普通图片。"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             guard let png = ImageCodec.png(image) else { throw CocoaError(.fileWriteUnknown) }
@@ -32,11 +33,20 @@ enum ShotProjectIO {
         } catch { Alerts.show(title: "保存工程失败", message: error.localizedDescription) }
     }
 
+    /// 截图工程默认目录（不存在时创建）。
+    static func defaultDirectory() -> URL {
+        let dir = Paths.projectsDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     static func open(in pins: PinManager) {
         NSApp.activate()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [type]
         panel.allowsMultipleSelection = false
+        // 固定从截图工程目录开始，不沿用其他对话框（例如拼图选图）上次的位置
+        panel.directoryURL = defaultDirectory()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0

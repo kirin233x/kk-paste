@@ -3,6 +3,7 @@ import KKCore
 
 /// 定期清理磁盘上的数据：
 /// - 截图历史、贴图历史：超过保留天数的删除；
+/// - 截图工程默认目录（Projects）：超过保留天数的删除；
 /// - 临时目录（复制为文件、分享、自定义命令、GIF 中间文件）：超过 1 天的删除。
 /// 启动时清理一次，之后每小时一次。只删 kkpaste 自己的数据目录，不碰用户保存的文件和录屏。
 @MainActor
@@ -47,8 +48,11 @@ final class Housekeeping {
         let pinRemoved = pinHistory.purge(olderThanDays: days)
         if pinRemoved > 0 { Log.app.info("已清理 \(pinRemoved) 条过期贴图历史") }
         let dir = Paths.tempDirectory
+        let projects = Paths.projectsDirectory
         Task.detached(priority: .background) {
             Self.cleanTemp(dir, maxAge: Self.tempMaxAge)
+            // 截图工程目录与历史同样按保留天数清理（0 = 不按时间清理）
+            if days > 0 { Self.cleanTemp(projects, maxAge: Double(days) * 86_400) }
         }
     }
 

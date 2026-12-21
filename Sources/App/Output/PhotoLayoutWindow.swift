@@ -35,7 +35,9 @@ final class PhotoLayoutWindow: NSWindowController, NSWindowDelegate {
         let root = LayoutEditor(images: images, settings: settings, output: output)
         let w = NSWindow(contentViewController: NSHostingController(rootView: root))
         w.title = "背景与拼图"
-        w.styleMask = [.titled, .closable, .miniaturizable]
+        w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        w.setContentSize(NSSize(width: 920, height: 640))
+        w.contentMinSize = NSSize(width: 860, height: 600)
         w.isReleasedWhenClosed = false
         let controller = PhotoLayoutWindow(window: w)
         windows.append(controller)
@@ -105,16 +107,23 @@ private struct LayoutEditor: View {
                         } else {
                             ProgressView()
                         }
-                    }.frame(width: 456, height: 354)
+                    }.frame(minWidth: 420, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
                     Text("\(Int(layout.size.width)) × \(Int(layout.size.height)) px").monospacedDigit()
                 } else {
-                    Text("画布过大，请减少图片、留白或改用自适应比例").frame(width: 456, height: 384)
+                    Text("画布过大，请减少图片、留白或改用自适应比例")
+                        .frame(minWidth: 420, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
                 }
-                HStack {
+                // 图片管理分两行，窄窗口下也不会被挤成省略号
+                HStack(spacing: 10) {
                     Button("添加图片…") { items += PhotoLayoutWindow.chooseFiles().map(LayoutItem.init) }
+                    Spacer()
+                    Text("当前").foregroundStyle(.secondary)
                     Picker("", selection: $index) {
                         ForEach(items.indices, id: \.self) { i in Text("第 \(i + 1) 张").tag(i) }
-                    }.labelsHidden().frame(width: 98)
+                    }.labelsHidden().fixedSize()
+                }
+                HStack(spacing: 10) {
+                    Spacer()
                     Button("前移") { items.swapAt(index, index - 1); index -= 1 }.disabled(index == 0)
                     Button("后移") { items.swapAt(index, index + 1); index += 1 }.disabled(index >= items.count - 1)
                     Button("移除") {
@@ -125,7 +134,7 @@ private struct LayoutEditor: View {
                 }
             }.padding(20)
             Divider()
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 Form {
                     Picker("排列", selection: $options.horizontal) {
                         Text("竖排").tag(false)
@@ -164,6 +173,8 @@ private struct LayoutEditor: View {
                     slider("圆角", $options.radius, 128)
                     Toggle("添加阴影", isOn: $options.shadow)
                 }
+                .formStyle(.grouped)
+                .frame(maxHeight: .infinity)
                 HStack {
                     Button("存为预设") {
                         settings.update { $0.output.layoutPreset = options }
@@ -177,8 +188,12 @@ private struct LayoutEditor: View {
                     Button("另存为…") { export(copy: false) }
                     Button("复制成图") { export(copy: true) }.keyboardShortcut(.defaultAction)
                 }.disabled(layout == nil)
-            }.frame(width: 236).padding(20)
-        }.frame(height: 510)
+            }
+            .frame(width: 340)
+            .padding(.vertical, 16)
+            .padding(.trailing, 12)
+        }
+        .frame(minWidth: 860, idealWidth: 920, minHeight: 600, idealHeight: 640)
         // 预览在后台用缩略图生成；拖动滑块时新的改动会取消上一次未完成的生成，界面不卡
         .task(id: previewKey) {
             try? await Task.sleep(nanoseconds: 30_000_000)
