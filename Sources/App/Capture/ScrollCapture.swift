@@ -2,8 +2,8 @@ import AppKit
 import ApplicationServices
 import KKCore
 
-/// 滚动截图。手动采样无需辅助功能权限；自动滚动需要辅助功能权限：把光标移到区域中心并发出滚轮事件，
-/// 只在区域下仍是开始时那个窗口时继续。
+/// 滚动截图（手动）：用户自己滚动页面，每滚一段点「接下一屏」采样并拼接，不需要辅助功能权限。
+/// 自动滚动已移除：合成滚轮事件在不同应用里的滚动距离和方向不可控，实测会导致拼接失败、来回滚动。
 @MainActor
 final class ScrollCapture: NSObject {
     private let capturer = ScreenCapturer()
@@ -16,15 +16,10 @@ final class ScrollCapture: NSObject {
     private var busy = false
     private var awaitingFrame = false
     private var finishAfterFrame = false
-    private var autoTask: Task<Void, Never>?
-    private lazy var autoButton = NSButton(title: "自动滚动", target: self, action: #selector(toggleAuto))
     private lazy var finishButton = NSButton(title: "完成并复制", target: self, action: #selector(finish))
     private var exportTask: Task<CGImage?, Error>?
     var fileDestination: ((Int, Int, String) -> URL?)?
     var onFile: ((URL, CGImage?, DisplayInfo, Int, Int) -> Void)?
-    private var target: WindowSnapshot?
-    /// 区域中心，CG 全局坐标（左上原点，point）。自动滚动时光标放在这里。
-    private var targetPoint = CGPoint.zero
     /// 滚动截图期间一直显示的区域边框（本 App 窗口在采样时被排除，不会拼进长图）。
     private var border: RegionBorderWindow?
     var onFinish: ((CaptureResult) -> Void)?
@@ -40,9 +35,6 @@ final class ScrollCapture: NSObject {
         appName = result.appName
         let info = result.display
         let primary = NSScreen.screens.first?.frame.height ?? 0
-        targetPoint = CGPoint(x: info.frame.minX + region.midX / info.scale,
-                              y: primary - info.frame.maxY + region.midY / info.scale)
-        target = WindowList.window(at: targetPoint, in: WindowList.onScreenWindows())
         // 区域的 AppKit 全局坐标
         let regionRect = CGRect(x: info.frame.minX + region.minX / info.scale,
                                 y: info.frame.maxY - region.maxY / info.scale,
@@ -68,12 +60,11 @@ final class ScrollCapture: NSObject {
         message.frame = NSRect(x: 10, y: 50, width: 420, height: 22)
         message.alignment = .center
         message.font = .systemFont(ofSize: 13, weight: .medium)
-        message.stringValue = (axis == .down ? "向下" : "向右") + "滚动约 1/3 屏，再点「接下一屏」，或直接点「自动滚动」"
+        message.stringValue = (axis == .down ? "向下" : "向右") + "滚动约 1/3 屏（保留重叠部分），再点「接下一屏」"
         view.addSubview(message)
         finishButton.title = stitcher.needsFileExport ? "保存并复制 PNG" : "完成并复制"
         let buttons = NSStackView(views: [
             NSButton(title: "取消", target: self, action: #selector(cancel)),
-            autoButton,
             NSButton(title: "接下一屏", target: self, action: #selector(append)),
             finishButton
         ])
@@ -90,83 +81,13 @@ final class ScrollCapture: NSObject {
         p.orderFrontRegardless()
     }
 
-    /// 把光标移到区域中心，再从系统输入层发出滚轮事件，由窗口服务器派发给光标下的窗口，
-    /// 与真实滚轮完全一致（不要求目标 App 在前台，Chrome 等浏览器也能收到）。
-    private func postScroll(vertical: Bool, points: Int32, lineUnits: Bool) -> Bool {
-        CGWarpMouseCursorPosition(targetPoint)
-        CGAssociateMouseAndMouseCursorPosition(1)
-        let amount: Int32 = lineUnits ? -max(1, points / 40) : -points
-        guard let event = CGEvent(scrollWheelEvent2Source: CGEventSource(stateID: .hidSystemState),
-                                  units: lineUnits ? .line : .pixel, wheelCount: 2,
-                                  wheel1: vertical ? amount : 0, wheel2: vertical ? 0 : amount, wheel3: 0) else { return false }
-        event.location = targetPoint
-        event.flags = []
-        if !lineUnits { event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1) }
-        event.post(tap: .cghidEventTap)
-        return true
-    }
-
-    private func targetStillUnderRegion() -> Bool {
-        guard let target, let hit = WindowList.window(at: targetPoint, in: WindowList.onScreenWindows()) else { return false }
-        return hit.windowID == target.windowID && hit.pid == target.pid
-    }
-
-    private func stopAuto() {
-        autoTask?.cancel()
-        autoTask = nil
+    private func resetPending() {
         awaitingFrame = false
         finishAfterFrame = false
-        autoButton.title = "自动滚动"
-    }
-
-    @objc private func toggleAuto() {
-        if autoTask != nil {
-            stopAuto()
-            message.stringValue = "已停止自动滚动，保留 \(stitcher.count) 屏，可手动接图"
-            return
-        }
-        guard !busy, !awaitingFrame, let display, target != nil else { message.stringValue = "请手动滚动并接下一屏"; return }
-        guard AXIsProcessTrusted() else { message.stringValue = "自动滚动需要辅助功能权限，仍可手动接图"; return }
-        autoButton.title = "停止滚动"
-        let vertical = stitcher.axis == .down
-        let extent = vertical ? region.height : region.width
-        let points = Int32(max(12, extent / display.scale * 0.32))
-        autoTask = Task { @MainActor in
-            defer { if !Task.isCancelled { stopAuto() } }
-            // 先用像素滚动；第一步画面不动时换成按行滚动再试一次（个别应用只认按行的滚轮）
-            var lineUnits = false
-            var firstStep = true
-            while !Task.isCancelled && active {
-                guard targetStillUnderRegion(), NSScreen.screens.contains(where: { $0.displayInfo == display }) else {
-                    message.stringValue = "区域下的窗口已变化，自动滚动停止"
-                    return
-                }
-                guard postScroll(vertical: vertical, points: points, lineUnits: lineUnits) else {
-                    message.stringValue = "无法生成滚轮事件，请手动滚动后接下一屏"
-                    return
-                }
-                awaitingFrame = true
-                try? await Task.sleep(nanoseconds: 620_000_000)
-                guard !Task.isCancelled else { return }
-                let count = stitcher.count
-                await sample(automatic: true)
-                if count < stitcher.count {
-                    firstStep = false
-                    try? await Task.sleep(nanoseconds: 180_000_000)
-                    continue
-                }
-                if firstStep && !lineUnits && !Task.isCancelled {
-                    lineUnits = true
-                    message.stringValue = "画面没动，换一种滚动方式重试…"
-                    continue
-                }
-                return
-            }
-        }
     }
 
     @objc func append() {
-        guard autoTask == nil, !busy, !awaitingFrame, let panel else { return }
+        guard !busy, !awaitingFrame, let panel else { return }
         awaitingFrame = true
         Task { @MainActor in
             guard self.panel === panel else { return }
@@ -174,7 +95,7 @@ final class ScrollCapture: NSObject {
         }
     }
 
-    private func sample(automatic: Bool = false) async {
+    private func sample() async {
         guard let panel, let display, !busy else { return }
         busy = true
         message.stringValue = "正在匹配…"
@@ -195,10 +116,6 @@ final class ScrollCapture: NSObject {
                 message.stringValue = "显示器已变化，请完成或取消"
                 return
             }
-            if automatic, !targetStillUnderRegion() {
-                message.stringValue = "区域下的窗口已变化，自动滚动停止"
-                return
-            }
             do {
                 let next = try await captureNext(display, current: stitcher)
                 guard self.panel === panel, !Task.isCancelled else { return }
@@ -217,8 +134,8 @@ final class ScrollCapture: NSObject {
                     continue
                 }
                 matched = failure == .unchanged
-                message.stringValue = automatic && failure == .unchanged
-                    ? "画面未变化，可能已到底或窗口不响应自动滚动" : error.localizedDescription
+                message.stringValue = failure == .unchanged
+                    ? "画面没有变化：请先滚动一段再点「接下一屏」" : error.localizedDescription
                 return
             }
         }
@@ -237,7 +154,7 @@ final class ScrollCapture: NSObject {
     }
 
     @objc private func cancel() {
-        stopAuto()
+        resetPending()
         exportTask?.cancel()
         exportTask = nil
         panel?.orderOut(nil)
@@ -255,7 +172,7 @@ final class ScrollCapture: NSObject {
             message.stringValue = "正在确认最后一屏…"
             return
         }
-        stopAuto()
+        resetPending()
         guard let panel, let display, !busy else { return }
         busy = true
         let current = stitcher
