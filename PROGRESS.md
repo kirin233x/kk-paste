@@ -62,7 +62,7 @@
 | 识别文字慢 | 开始截图时后台预热 Vision 模型；长图切成重叠横条（OCRTiling，单元测试）每批 3 块并行识别并去重 | 纯逻辑有测试；速度提升未在真机测量 |
 | 设置偶尔拉不起来 | macOS 14 的 `NSApp.activate()` 可能被系统拒绝，改为强制激活 + 移到当前桌面空间 + 取消最小化（WindowFront） | 未在真机验证 |
 | 另存为记住上次目录 | 图片、长图、贴图批量导出共用 output.lastPanelDirectory；视频、GIF 用 recording.lastPanelDirectory；目录不存在时回落到保存目录（PanelDirectory，单元测试） | 纯逻辑有测试 |
-| 单独截取活动窗口闪退 | **原因未找到**（代码审查未发现崩溃点）。已对窗口尺寸为 0 / 在屏幕外等情况加防护。需要崩溃报告（~/Library/Logs/DiagnosticReports/kkpaste-*.ips）进一步定位 | 未解决 |
+| 单独截取活动窗口闪退 | 崩溃报告定位：`SCStreamConfiguration.backgroundColor` 是 assign 属性，传入的临时 `CGColor(gray:alpha:)` 赋值后即被释放，ScreenCaptureKit 复制配置时访问野指针（EXC_BAD_ACCESS，CGColorCreateCopy）。改用永不释放的 `CGColor.clear`。另对窗口尺寸为 0 / 在屏幕外加了防护 | 已修复，未在真机复测 |
 | 工具栏拖动 | 工具栏左侧有拖动把手，按住把手或空白处可移动；截图 / 白板中位置保留到重新选区，贴图标注中跟随贴图 | 未在真机验证 |
 | 菜单慢、分类不清 | 菜单按「截图 / 录制 / 贴图 / 历史 / 工具」分区并加标题；不常用项收进子菜单；历史子菜单改为打开时才生成，缩略图内存缓存 | 未在真机验证 |
 

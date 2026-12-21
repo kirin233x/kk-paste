@@ -67,11 +67,16 @@ final class ScreenCapturer {
         config.height = max(1, Int((window.frame.height * scale).rounded()))
         config.ignoreShadowsSingleWindow = true
         config.shouldBeOpaque = false
-        config.backgroundColor = CGColor(gray: 0, alpha: 0)
+        // backgroundColor 是 assign 属性（不持有颜色）。传临时创建的 CGColor 会在赋值后立即释放，
+        // ScreenCaptureKit 复制配置时访问到已释放的颜色导致闪退（EXC_BAD_ACCESS）。
+        // CGColor.clear 是系统常量，永不释放。
+        config.backgroundColor = CGColor.clear
         config.showsCursor = false
         config.captureResolution = .best
         config.colorSpaceName = CGColorSpace.sRGB
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let image = try await withExtendedLifetime(config) {
+            try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        }
         let local = space.localRect(fromCG: window.frame, in: info)
         var rect = PixelMath.pixelRect(fromLocal: local, scale: info.scale)
         if !rect.width.isFinite || !rect.height.isFinite || rect.isNull { rect = CGRect(x: 0, y: 0, width: image.width, height: image.height) }
