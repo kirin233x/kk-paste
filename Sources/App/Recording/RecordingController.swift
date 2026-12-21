@@ -269,7 +269,8 @@ final class CountdownWindow: NSPanel {
 }
 
 final class RegionBorderWindow: NSPanel {
-    init(rect: CGRect) {
+    /// rect 为 AppKit 全局坐标（point）。边框画在区域外侧，不遮挡区域内容。
+    init(rect: CGRect, color: NSColor = .systemRed) {
         let inset: CGFloat = 3
         super.init(contentRect: rect.insetBy(dx: -inset, dy: -inset),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -281,7 +282,7 @@ final class RegionBorderWindow: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let v = NSView(frame: NSRect(origin: .zero, size: frame.size))
         v.wantsLayer = true
-        v.layer?.borderColor = NSColor.systemRed.cgColor
+        v.layer?.borderColor = color.cgColor
         v.layer?.borderWidth = 2
         v.layer?.cornerRadius = 2
         contentView = v
