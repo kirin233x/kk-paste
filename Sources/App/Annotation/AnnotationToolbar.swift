@@ -60,7 +60,22 @@ final class AnnotationToolbar: CaptureToolbar {
         return CaptureToolbar.button(symbol: symbol, tip: tip, target: t, action: sel)
     }
 
+    /// 贴图标注时的「拖动」按钮（不选任何工具）。
+    private var panButton: NSButton?
+
     private func buildMainRow() {
+        if outputs.done != nil {
+            let b = makeButton("hand.raised", "拖动图片（H）：拖空白处移动图片，滚轮也可移动") { [weak self] in
+                guard let c = self?.controller else { return }
+                c.commitText()
+                c.tool = nil
+                self?.refresh()
+            }
+            b.setButtonType(.pushOnPushOff)
+            panButton = b
+            mainRow.addArrangedSubview(b)
+            mainRow.addArrangedSubview(CaptureToolbar.separator())
+        }
         let tools: [AnnotationTool] = [.rect, .ellipse, .line, .polyline, .arrow, .pen, .marker, .mosaic, .blur,
                                        .text, .counter, .magnifier, .spotlight, .blackout, .eraser, .select]
         for tool in tools {
@@ -107,6 +122,8 @@ final class AnnotationToolbar: CaptureToolbar {
         for (tool, b) in toolButtons {
             b.contentTintColor = c.tool == tool ? ChromeView.accent : nil
         }
+        panButton?.state = c.tool == nil ? .on : .off
+        panButton?.contentTintColor = c.tool == nil ? ChromeView.accent : nil
         undoButton?.isEnabled = c.canUndo
         redoButton?.isEnabled = c.canRedo
         rebuildStyleRow()

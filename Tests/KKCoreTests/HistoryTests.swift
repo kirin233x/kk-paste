@@ -165,3 +165,30 @@ final class RetentionTests: XCTestCase {
         XCTAssertNil(Retention.cutoff(now: now, days: -1))
     }
 }
+
+final class PanelDirectoryTests: XCTestCase {
+    func testFallsBackWhenEmptyOrMissing() {
+        let fallback = URL(fileURLWithPath: "/tmp/fallback-dir")
+        XCTAssertEqual(PanelDirectory.resolve(last: "", fallback: fallback), fallback)
+        XCTAssertEqual(PanelDirectory.resolve(last: "/nonexistent/\(UUID().uuidString)", fallback: fallback), fallback)
+    }
+
+    func testUsesExistingDirectory() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kkpaste-panel-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let resolved = PanelDirectory.resolve(last: dir.path, fallback: URL(fileURLWithPath: "/"))
+        XCTAssertEqual(resolved.standardizedFileURL.path, dir.standardizedFileURL.path)
+    }
+
+    func testLastPanelDirectoryRoundTrips() throws {
+        var o = OutputSettings()
+        o.lastPanelDirectory = "/Users/me/Desktop"
+        let back = try JSONDecoder().decode(OutputSettings.self, from: JSONEncoder().encode(o))
+        XCTAssertEqual(back.lastPanelDirectory, "/Users/me/Desktop")
+        var r = RecordingSettings()
+        r.lastPanelDirectory = "/Users/me/Movies"
+        let rb = try JSONDecoder().decode(RecordingSettings.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(rb.lastPanelDirectory, "/Users/me/Movies")
+    }
+}

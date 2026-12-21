@@ -8,10 +8,12 @@ struct ScreenshotDragView: NSViewRepresentable {
     let image: CGImage
     let file: () throws -> URL
     let dragging: (Bool) -> Void
+    /// 双击：用系统「预览」打开。
+    var openInPreview: (() -> Void)?
 
     func makeNSView(context: Context) -> Source {
         let view = Source()
-        view.toolTip = "拖动图片到聊天输入框、网页上传区或 Finder"
+        view.toolTip = "拖动图片到聊天输入框、网页上传区或 Finder；双击用「预览」打开"
         return view
     }
 
@@ -19,6 +21,7 @@ struct ScreenshotDragView: NSViewRepresentable {
         view.image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         view.file = file
         view.dragging = dragging
+        view.doubleClick = openInPreview
     }
 
     final class Source: NSView, NSDraggingSource {
@@ -35,9 +38,14 @@ struct ScreenshotDragView: NSViewRepresentable {
         private var start: NSPoint?
         private var cached: URL?
 
+        var doubleClick: (() -> Void)?
+
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
-        override func mouseUp(with event: NSEvent) { start = nil }
+        override func mouseUp(with event: NSEvent) {
+            start = nil
+            if event.clickCount == 2 { doubleClick?() }
+        }
 
         override func mouseDragged(with event: NSEvent) {
             guard let origin = start, let image, let file,

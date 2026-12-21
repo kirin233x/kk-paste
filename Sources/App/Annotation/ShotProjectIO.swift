@@ -67,10 +67,16 @@ extension PinManager {
                           height: CGFloat(image.height) / screen.backingScaleFactor)
         let box = PinGeometry.rotatedBoundingSize(size, degrees: state.rotation)
         var initial = state
-        initial.zoom = min(1, (area.width - 60) / box.width, (area.height - 180) / box.height)
+        let fitAll = min(1, (area.width - 60) / box.width, (area.height - 180) / box.height)
+        let fitWidth = min(1, (area.width - 60) / box.width)
+        // 标注长图时不再整张缩到屏幕里（字会小到没法标），按屏幕宽度显示，从顶部开始，拖动 / 滚动查看其余部分
+        let tall = editing && fitAll < fitWidth * 0.6
+        // 窗口过高会超出系统窗口尺寸上限、占用大量显存，高度最多 6000 pt
+        initial.zoom = tall ? min(fitWidth, 6000 / box.height) : fitAll
         let window = pin(.image(image, pointSize: size), state: initial)
         let actual = window.frame.size
-        window.setFrameOrigin(NSPoint(x: area.midX - actual.width / 2, y: area.midY - actual.height / 2 + 40))
+        let y = tall ? area.maxY - actual.height - 8 : area.midY - actual.height / 2 + 40
+        window.setFrameOrigin(NSPoint(x: area.midX - actual.width / 2, y: y))
         if editing {
             annotate?(window)
             if let document { window.annotation?.controller.replaceDocument(document) }

@@ -40,6 +40,8 @@ public struct RecordingSettings: Codable, Equatable {
     public var preferGifski = false
     /// 导出 / 复制 GIF 或保存视频后自动关闭预览窗口。
     public var closePreviewAfterExport = true
+    /// 上一次手动保存视频 / GIF 时选的目录。
+    public var lastPanelDirectory: String = ""
 
     public init() {}
 
@@ -55,7 +57,12 @@ public struct RecordingSettings: Codable, Equatable {
         case studio, hideDesktop
         case clickColor, clickRadius, clickFilled, clickAnimated, videoScale, bitrateFactor
         case fps, codec, captureSystemAudio, captureMicrophone, showsCursor, highlightClicks, countdownSeconds
-        case saveDirectory, gifFPS, gifScale, preferGifski, closePreviewAfterExport
+        case saveDirectory, gifFPS, gifScale, preferGifski, closePreviewAfterExport, lastPanelDirectory
+    }
+
+    /// 视频 / GIF 另存为对话框的起始目录：上一次选的目录（仍存在时），否则为 fallback。
+    public func panelDirectory(fallback: URL) -> URL {
+        PanelDirectory.resolve(last: lastPanelDirectory, fallback: fallback)
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,6 +94,7 @@ public struct RecordingSettings: Codable, Equatable {
         gifFPS = min(max(c.value(.gifFPS, default: d.gifFPS), 1), 50)
         gifScale = min(max(c.value(.gifScale, default: d.gifScale), 0.1), 1)
         closePreviewAfterExport = c.value(.closePreviewAfterExport, default: d.closePreviewAfterExport)
+        lastPanelDirectory = c.value(.lastPanelDirectory, default: d.lastPanelDirectory)
         preferGifski = c.value(.preferGifski, default: d.preferGifski)
     }
 }

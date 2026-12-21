@@ -119,9 +119,10 @@ final class OutputController {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = suggested.lastPathComponent
-            panel.directoryURL = dir
+            panel.directoryURL = output.panelDirectory
             panel.message = "长图将按原尺寸保存成一张 PNG，并复制到剪贴板。"
             guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            rememberPanelDirectory(of: url)
             destination = url
         }
         if template.usesCounter { settings.update { $0.output.counter += 1 } }
@@ -157,6 +158,12 @@ final class OutputController {
         }
     }
 
+    /// 记住手动保存时选的目录，下次另存为从这里开始。
+    func rememberPanelDirectory(of file: URL) {
+        let dir = file.deletingLastPathComponent().path
+        settings.update { $0.output.lastPanelDirectory = dir }
+    }
+
     /// 弹出保存对话框。
     func saveWithPanel(_ image: CGImage, appName: String = "", decorate: Bool = true) {
         let img = decorate ? decorated(image) : image
@@ -167,11 +174,13 @@ final class OutputController {
         panel.accessoryView = accessory.view
         panel.allowedContentTypes = [Self.utType(for: format)]
         accessory.onChange = { [weak panel] f in panel?.allowedContentTypes = [Self.utType(for: f)] }
-        panel.directoryURL = output.resolvedSaveDirectory
-        let suggested = nextFileURL(in: output.resolvedSaveDirectory, image: img, appName: appName, format: format)
+        let start = output.panelDirectory
+        panel.directoryURL = start
+        let suggested = nextFileURL(in: start, image: img, appName: appName, format: format)
         panel.nameFieldStringValue = suggested.lastPathComponent
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        rememberPanelDirectory(of: url)
         write(img, to: url, format: accessory.format)
     }
 

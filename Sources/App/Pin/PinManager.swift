@@ -245,8 +245,9 @@ final class PinManager {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "导出到此处"
-        panel.directoryURL = settingsModel.settings.output.resolvedSaveDirectory
+        panel.directoryURL = settingsModel.settings.output.panelDirectory
         guard panel.runModal() == .OK, let dir = panel.url else { return }
+        settingsModel.update { $0.output.lastPanelDirectory = dir.path }
         var ok = 0
         for p in pins {
             guard let img = p.renderedImage() else { continue }

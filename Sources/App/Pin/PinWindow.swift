@@ -438,6 +438,11 @@ final class PinView: NSView {
 
     override func scrollWheel(with event: NSEvent) {
         guard let pin = window_ else { return }
+        // 标注模式：滚轮移动图片（长图可滚动查看）；按住 ⌘ 滚动仍是缩放
+        if let a = pin.annotation, a.isActive, !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option) {
+            a.pan(with: event)
+            return
+        }
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 10 : event.scrollingDeltaY
         scrollAccumulator += delta
         guard abs(scrollAccumulator) >= 1 else { return }

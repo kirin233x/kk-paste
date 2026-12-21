@@ -78,11 +78,43 @@ final class QuickAccess {
             guard let self, let p, self.panel === p else { return }
             self.dragging = active
             self.restartTimer(paused: p.frame.contains(NSEvent.mouseLocation))
+        }, openInPreview: { [weak self] in
+            guard let self else { return }
+            do {
+                let url: URL
+                if let file { url = file } else {
+                    let image = self.app.output.decorated(result.image)
+                    guard let bytes = ImageCodec.png(image) else { throw OutputError.encodeFailed("PNG") }
+                    url = try PNGTransfer.temporaryFile(bytes)
+                }
+                Self.openInPreview(url)
+                self.hide()
+            } catch {
+                Toast.show("无法打开图片：\(error.localizedDescription)")
+            }
         })
         p.contentView = NSHostingView(rootView: view)
         panel = p
         p.orderFrontRegardless()
         restartTimer(paused: false)
+    }
+
+    /// 用系统「预览」打开；找不到「预览」时用默认程序打开。
+    static func openInPreview(_ url: URL) {
+        let ws = NSWorkspace.shared
+        guard let preview = ws.urlForApplication(withBundleIdentifier: "com.apple.Preview") else {
+            ws.open(url)
+            return
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        ws.open([url], withApplicationAt: preview, configuration: config) { _, error in
+            if let error {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { Toast.show("无法用「预览」打开：\(error.localizedDescription)") }
+                }
+            }
+        }
     }
 
     private func restartTimer(paused: Bool) {
@@ -127,6 +159,7 @@ private struct PreviewCard: View {
     let hover: (Bool) -> Void
     let drag: () throws -> URL
     let dragging: (Bool) -> Void
+    var openInPreview: (() -> Void)?
     private var actions: [Action] {
         dimensions == nil ? [.copy, .save, .edit, .layout, .pin, .ocr, .share] : [.copy, .open, .reveal]
     }
@@ -146,7 +179,7 @@ private struct PreviewCard: View {
                 Text("拖出图片").foregroundStyle(.secondary)
                 button(.close)
             }.font(.caption)
-            ScreenshotDragView(image: image, file: drag, dragging: dragging)
+            ScreenshotDragView(image: image, file: drag, dragging: dragging, openInPreview: openInPreview)
                 .frame(width: 252, height: 122)
                 .id(ObjectIdentifier(image))
             HStack(spacing: 9) {

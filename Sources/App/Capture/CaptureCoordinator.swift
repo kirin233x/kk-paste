@@ -42,6 +42,7 @@ final class CaptureCoordinator {
 
     func start(_ mode: StartMode = .interactive, purpose: Purpose = .normal) {
         guard !isActive else { return }
+        Recognizer.prewarmOnce()
         beforeCapture?()
         self.purpose = purpose
         guard Permissions.ensureScreenRecording() else { return }
@@ -81,7 +82,10 @@ final class CaptureCoordinator {
                     if let i = displays.firstIndex(where: { $0.info.frame.contains(center) }) {
                         let info = displays[i].info
                         let local = space.localRect(fromCG: cg, in: info).intersection(CGRect(origin: .zero, size: info.frame.size))
-                        initial = (i, PixelMath.pixelRect(fromLocal: local, scale: info.scale))
+                        // 窗口完全在屏幕外时交集为 null（坐标为无穷大），不能拿来算像素区域
+                        if !local.isNull, !local.isEmpty, local.width.isFinite, local.height.isFinite {
+                            initial = (i, PixelMath.pixelRect(fromLocal: local, scale: info.scale))
+                        }
                     }
                 case .size(let w, let h):
                     let mouse = NSEvent.mouseLocation

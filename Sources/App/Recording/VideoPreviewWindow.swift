@@ -344,8 +344,9 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.gif]
         panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + ".gif"
-        panel.directoryURL = url.deletingLastPathComponent()
+        panel.directoryURL = settings.settings.recording.panelDirectory(fallback: url.deletingLastPathComponent())
         guard panel.runModal() == .OK, let dest = panel.url else { return }
+        rememberDirectory(of: dest)
         runExport(to: dest) { [weak self] out in
             let size = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? 0
             self?.finished("GIF 已保存：\(out.lastPathComponent)（\(GIFPlanner.formatBytes(size))）")
@@ -397,6 +398,12 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         [fpsPopup, scalePopup, enginePopup].forEach { $0.isEnabled = !busy }
     }
 
+    /// 记住这次手动保存的目录，下次另存为从这里开始。
+    private func rememberDirectory(of file: URL) {
+        let dir = file.deletingLastPathComponent().path
+        settings.update { $0.recording.lastPanelDirectory = dir }
+    }
+
     private func finished(_ message: String) {
         Toast.show(message)
         if closeAfter.state == .on { window?.close() }
@@ -410,8 +417,9 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + (render ? " 成片" : trimmed ? " 裁剪" : "") + ".mp4"
-        panel.directoryURL = url.deletingLastPathComponent()
+        panel.directoryURL = settings.settings.recording.panelDirectory(fallback: url.deletingLastPathComponent())
         guard panel.runModal() == .OK, let dest = panel.url else { return }
+        rememberDirectory(of: dest)
         if dest.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() {
             if !trimmed && !render { finished("视频已保存：\(dest.lastPathComponent)") }
             else { Alerts.show(title: "请更换文件名", message: "成片不能覆盖正在预览的源视频。") }

@@ -41,9 +41,8 @@ final class PhotoLayoutWindow: NSWindowController, NSWindowDelegate {
         windows.append(controller)
         w.delegate = controller
         w.center()
-        NSApp.activate()
         controller.showWindow(nil)
-        w.makeKeyAndOrderFront(nil)
+        WindowFront.bring(w)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -51,41 +50,78 @@ final class PhotoLayoutWindow: NSWindowController, NSWindowDelegate {
     }
 }
 
+/// 拼图里的一张图：原图用于导出，缩略图用于预览（预览只有几百像素宽，没必要每次缩放原图）。
+private struct LayoutItem: Identifiable {
+    let id = UUID()
+    let full: CGImage
+    let thumb: CGImage
+
+    init(_ image: CGImage) {
+        full = image
+        thumb = LayoutRenderer.thumbnail(image, maxPixel: 1024)
+    }
+}
+
+/// 预览需要重新生成的条件。
+private struct PreviewKey: Equatable {
+    var options: PhotoLayout.Options
+    var ids: [UUID]
+    var backdrop: UUID?
+}
+
 @MainActor
 private struct LayoutEditor: View {
-    @State var images: [CGImage]
+    @State private var items: [LayoutItem]
     @ObservedObject var settings: SettingsModel
     let output: OutputController
     @State private var options = PhotoLayout.Options()
-    @State private var backdrop: CGImage?
+    @State private var backdrop: LayoutItem?
     @State private var index = 0
+    @State private var preview: CGImage?
+
+    init(images: [CGImage], settings: SettingsModel, output: OutputController) {
+        _items = State(initialValue: images.map(LayoutItem.init))
+        self.settings = settings
+        self.output = output
+    }
+
+    private var images: [CGImage] { items.map(\.full) }
 
     private var layout: PhotoLayout? {
-        PhotoLayout(images.map { CGSize(width: $0.width, height: $0.height) }, options: options)
+        PhotoLayout(items.map { CGSize(width: $0.full.width, height: $0.full.height) }, options: options)
+    }
+
+    private var previewKey: PreviewKey {
+        PreviewKey(options: options, ids: items.map(\.id), backdrop: backdrop?.id)
     }
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 14) {
-                if let layout, let preview = render(layout, preview: true) {
-                    Image(decorative: preview, scale: 1).resizable().scaledToFit()
-                        .frame(width: 456, height: 354)
+                if let layout {
+                    Group {
+                        if let preview {
+                            Image(decorative: preview, scale: 1).resizable().scaledToFit()
+                        } else {
+                            ProgressView()
+                        }
+                    }.frame(width: 456, height: 354)
                     Text("\(Int(layout.size.width)) × \(Int(layout.size.height)) px").monospacedDigit()
                 } else {
                     Text("画布过大，请减少图片、留白或改用自适应比例").frame(width: 456, height: 384)
                 }
                 HStack {
-                    Button("添加图片…") { images += PhotoLayoutWindow.chooseFiles() }
+                    Button("添加图片…") { items += PhotoLayoutWindow.chooseFiles().map(LayoutItem.init) }
                     Picker("", selection: $index) {
-                        ForEach(images.indices, id: \.self) { i in Text("第 \(i + 1) 张").tag(i) }
+                        ForEach(items.indices, id: \.self) { i in Text("第 \(i + 1) 张").tag(i) }
                     }.labelsHidden().frame(width: 98)
-                    Button("前移") { images.swapAt(index, index - 1); index -= 1 }.disabled(index == 0)
-                    Button("后移") { images.swapAt(index, index + 1); index += 1 }.disabled(index >= images.count - 1)
+                    Button("前移") { items.swapAt(index, index - 1); index -= 1 }.disabled(index == 0)
+                    Button("后移") { items.swapAt(index, index + 1); index += 1 }.disabled(index >= items.count - 1)
                     Button("移除") {
                         let old = index
                         index = max(0, index - 1)
-                        images.remove(at: old)
-                    }.disabled(images.count <= 1)
+                        items.remove(at: old)
+                    }.disabled(items.count <= 1)
                 }
             }.padding(20)
             Divider()
@@ -119,12 +155,12 @@ private struct LayoutEditor: View {
                     }
                     Button("选择背景图…") {
                         if let img = PhotoLayoutWindow.chooseFiles(single: true).first {
-                            backdrop = img
+                            backdrop = LayoutItem(img)
                             options.background = 5
                         }
                     }
                     slider("留白", $options.padding, 512)
-                    slider("间距", $options.gap, 256).disabled(images.count < 2)
+                    slider("间距", $options.gap, 256).disabled(items.count < 2)
                     slider("圆角", $options.radius, 128)
                     Toggle("添加阴影", isOn: $options.shadow)
                 }
@@ -143,6 +179,17 @@ private struct LayoutEditor: View {
                 }.disabled(layout == nil)
             }.frame(width: 236).padding(20)
         }.frame(height: 510)
+        // 预览在后台用缩略图生成；拖动滑块时新的改动会取消上一次未完成的生成，界面不卡
+        .task(id: previewKey) {
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            guard !Task.isCancelled, let layout else { return }
+            let thumbs = items.map(\.thumb), opts = options, bg = backdrop?.thumb
+            let image = await Task.detached(priority: .userInitiated) {
+                LayoutRenderer.render(layout, images: thumbs, options: opts, backdrop: bg, preview: true)
+            }.value
+            guard !Task.isCancelled else { return }
+            preview = image
+        }
     }
 
     private func slider(_ label: String, _ binding: Binding<Int>, _ upper: Double) -> some View {
@@ -161,12 +208,29 @@ private struct LayoutEditor: View {
     }
 
     private func render(_ layout: PhotoLayout, preview: Bool) -> CGImage? {
-        LayoutRenderer.render(layout, images: images, options: options, backdrop: backdrop, preview: preview)
+        LayoutRenderer.render(layout, images: images, options: options, backdrop: backdrop?.full, preview: preview)
     }
 }
 
-@MainActor
+/// 不依赖主线程，预览可以在后台生成。
 enum LayoutRenderer {
+    /// 等比缩小到最长边不超过 maxPixel（已足够小时原样返回）。
+    static func thumbnail(_ image: CGImage, maxPixel: Int) -> CGImage {
+        let longest = max(image.width, image.height)
+        guard longest > maxPixel else { return image }
+        let k = CGFloat(maxPixel) / CGFloat(longest)
+        let w = max(1, Int(CGFloat(image.width) * k)), h = max(1, Int(CGFloat(image.height) * k))
+        guard let ctx = ImageEffects.makeContext(width: w, height: h) else { return image }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
+    }
+
+    private static func roundedRect(_ r: CGRect, radius: CGFloat) -> CGPath {
+        let rr = min(radius, min(r.width, r.height) / 2)
+        return rr > 0 ? CGPath(roundedRect: r, cornerWidth: rr, cornerHeight: rr, transform: nil) : CGPath(rect: r, transform: nil)
+    }
+
     static func render(_ layout: PhotoLayout, images: [CGImage], options: PhotoLayout.Options,
                        backdrop: CGImage? = nil, preview: Bool = false) -> CGImage? {
         let size = layout.size
@@ -177,10 +241,12 @@ enum LayoutRenderer {
         let bounds = CGRect(origin: .zero, size: size)
         switch options.background {
         case 1...3:
+            // 固定的 sRGB 颜色（不随深色模式变化，后台线程也可安全使用，预览与导出一致）
+            func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1) }
             let palette: [[CGColor]] = [
-                [NSColor.systemIndigo.cgColor, NSColor.systemCyan.cgColor],
-                [NSColor.systemPink.cgColor, NSColor.systemOrange.cgColor],
-                [NSColor.systemTeal.cgColor, NSColor.systemMint.cgColor]
+                [c(88, 86, 214), c(50, 173, 230)],
+                [c(255, 45, 85), c(255, 149, 0)],
+                [c(48, 176, 199), c(0, 199, 190)]
             ]
             if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
                                          colors: palette[options.background - 1] as CFArray, locations: nil) {
@@ -200,7 +266,7 @@ enum LayoutRenderer {
         }
         for (image, frame) in zip(images, layout.frames) {
             let r = CGRect(x: frame.minX, y: size.height - frame.maxY, width: frame.width, height: frame.height)
-            let shape = AnnotationRenderer.roundedRect(r, radius: CGFloat(options.radius))
+            let shape = roundedRect(r, radius: CGFloat(options.radius))
             ctx.saveGState()
             if options.shadow {
                 ctx.setShadow(offset: CGSize(width: 0, height: -8 * scale), blur: 24 * scale,

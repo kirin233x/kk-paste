@@ -51,6 +51,9 @@ final class ScreenCapturer {
         guard let window = content.windows.first(where: {
             $0.windowID == snapshot.windowID && $0.owningApplication?.processID == snapshot.pid
         }) else { throw CaptureError.failed("原窗口已关闭") }
+        guard window.frame.width >= 1, window.frame.height >= 1, window.frame.width.isFinite, window.frame.height.isFinite else {
+            throw CaptureError.failed("活动窗口尺寸无效（可能已最小化或在其他桌面空间）")
+        }
         let displays = NSScreen.screens.map(\.displayInfo)
         let space = CoordinateSpace(displays: displays)
         let center = space.appKitPoint(fromCG: CGPoint(x: window.frame.midX, y: window.frame.midY))
@@ -70,7 +73,8 @@ final class ScreenCapturer {
         config.colorSpaceName = CGColorSpace.sRGB
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let local = space.localRect(fromCG: window.frame, in: info)
-        let rect = PixelMath.pixelRect(fromLocal: local, scale: info.scale)
+        var rect = PixelMath.pixelRect(fromLocal: local, scale: info.scale)
+        if !rect.width.isFinite || !rect.height.isFinite || rect.isNull { rect = CGRect(x: 0, y: 0, width: image.width, height: image.height) }
         var result = CaptureResult(image: image, original: image, pixelRect: rect, display: info)
         result.appName = snapshot.ownerName
         return result

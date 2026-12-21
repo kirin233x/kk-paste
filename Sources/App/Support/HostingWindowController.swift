@@ -20,12 +20,27 @@ class HostingWindowController<Content: View>: NSWindowController, NSWindowDelega
     required init?(coder: NSCoder) { fatalError() }
 
     func present() {
-        NSApp.activate()
+        guard let window else { return }
         if !hasBeenShown {
-            window?.center()
+            window.center()
             hasBeenShown = true
         }
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
+        WindowFront.bring(window)
+    }
+}
+
+/// 把窗口可靠地带到最前。
+///
+/// macOS 14 起 `NSApp.activate()` 只是「请求」激活：用快捷键或从菜单打开时，若其他 App 正在前台，
+/// 系统可能拒绝，窗口就会出现在别的窗口后面或其他桌面空间里，看起来像「点了没反应」。
+/// 这里强制激活，并把窗口移到当前空间、取消最小化。
+@MainActor
+enum WindowFront {
+    static func bring(_ window: NSWindow) {
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 }

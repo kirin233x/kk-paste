@@ -174,6 +174,7 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
     var onSelectionCleared: (() -> Void)?
 
     private func clearSelection() {
+        toolbarUserOrigin = nil
         onSelectionCleared?()
         editor = nil
         activeDisplay = nil
@@ -567,13 +568,26 @@ final class CaptureSession: NSObject, OverlayKeyHandling {
         if toolbar == nil || toolbar?.superview !== view {
             toolbar?.removeFromSuperview()
             let bar = toolbarFactory?() ?? CaptureToolbar.basic(target: self)
+            bar.onUserMove = { [weak self] origin in self?.toolbarUserOrigin = origin }
             view.addSubview(bar)
             toolbar = bar
         }
         guard let bar = toolbar else { return }
+        let size = bar.fittingSize
+        if let o = toolbarUserOrigin {
+            // 用户拖动过：保持在拖到的位置（限制在屏幕内）
+            let b = view.bounds
+            bar.frame = NSRect(x: min(max(o.x, b.minX), b.maxX - size.width),
+                               y: min(max(o.y, b.minY), b.maxY - size.height),
+                               width: size.width, height: size.height)
+            return
+        }
         let local = PixelMath.localRect(fromPixel: rect, scale: displays[index].info.scale)
-        bar.frame = ToolbarLayout.frame(for: bar.fittingSize, selection: local, bounds: view.bounds)
+        bar.frame = ToolbarLayout.frame(for: size, selection: local, bounds: view.bounds)
     }
+
+    /// 用户拖动工具栏后的位置（overlay 视图坐标）；重新选区时清除，回到自动摆放。
+    private var toolbarUserOrigin: CGPoint?
 
     /// 自定义工具栏（M4 完整标注工具栏）。
     var toolbarFactory: (() -> CaptureToolbar)?

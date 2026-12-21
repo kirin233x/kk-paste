@@ -123,57 +123,81 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             custom.forEach { menu.addItem($0) }
             return
         }
+        // 截图
+        menu.sectionHeader("截图")
         addAction(menu, "截图", .captureScreen)
         addAction(menu, "截取全屏", .captureFullScreen)
         addAction(menu, "截取活动窗口", .captureActiveWindow)
         addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow)
-        addAction(menu, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
-        addAction(menu, "指定尺寸截图…", .captureFixedSize)
         addAction(menu, "截取上一次的区域", .captureLastRegion)
-        menu.submenu("滚动截图") { sub in
-            addAction(sub, "向下滚动", .scrollDown)
-            addAction(sub, "向右滚动", .scrollRight)
+        menu.submenu("更多截图方式") { sub in
+            addAction(sub, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
+            addAction(sub, "指定尺寸截图…", .captureFixedSize)
+            sub.addItem(.separator())
+            addAction(sub, "滚动截图（向下）", .scrollDown)
+            addAction(sub, "滚动截图（向右）", .scrollRight)
+            sub.addItem(.separator())
+            addAction(sub, "白板", .whiteboard)
+            addAction(sub, "透明白板", .transparentWhiteboard)
         }
-        addAction(menu, "白板", .whiteboard)
-        addAction(menu, "透明白板", .transparentWhiteboard)
-        addAction(menu, "截图并识别文字", .captureAndOCR)
+
+        // 录制
         menu.addItem(.separator())
+        menu.sectionHeader("录制")
         addAction(menu, "录制区域…", .recordToggle)
         if app.router.canPerform(.recordToggle) {
             menu.add("录制全屏") { [weak self] in self?.app.recording.beginFullScreen() }
             menu.add("录制当前窗口") { [weak self] in self?.app.recording.beginFrontWindow() }
         }
-        addAction(menu, "视频转 GIF…", .convertVideoToGIF)
+        menu.submenu("GIF 与视频") { sub in
+            addAction(sub, "视频转 GIF…", .convertVideoToGIF)
+            sub.add("打开剪贴板视频…") { [weak self] in
+                guard let self else { return }
+                let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+                guard let url = urls?.first, ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) else {
+                    Toast.show("请先在 Finder 中复制一个视频文件")
+                    return
+                }
+                VideoPreviewWindowController.show(url: url, settings: self.app.settings)
+            }
+        }
+
+        // 贴图
         menu.addItem(.separator())
+        menu.sectionHeader("贴图")
         addAction(menu, "剪贴板贴为贴图", .pinClipboard)
         addAction(menu, app.pins.allHidden ? "显示所有贴图" : "隐藏所有贴图", .togglePinsVisibility)
-        addAction(menu, "取消所有贴图的鼠标穿透", .disablePinPassthrough)
-        addAction(menu, "关闭所有贴图", .closeAllPins)
+        menu.submenu("管理贴图") { sub in
+            addAction(sub, "取消所有贴图的鼠标穿透", .disablePinPassthrough)
+            addAction(sub, "关闭所有贴图", .closeAllPins)
+        }
         buildPinGroupMenu(menu)
         buildPinHistoryMenu(menu)
+
+        // 历史
         menu.addItem(.separator())
+        menu.sectionHeader("历史")
+        buildHistoryMenu(menu)
+        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
+        addAction(menu, "标注最近截图", .annotateLastCapture)
         menu.add("管理截图历史…") { [weak self] in
             if let self { HistoryBrowser.show(app: self.app) }
         }
-        addAction(menu, "标注最近截图", .annotateLastCapture)
-        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
-        menu.add("打开剪贴板视频…") { [weak self] in
-            guard let self else { return }
-            let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-            guard let url = urls?.first, ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) else {
-                Toast.show("请先在 Finder 中复制一个视频文件")
-                return
-            }
-            VideoPreviewWindowController.show(url: url, settings: self.app.settings)
+
+        // 工具
+        menu.addItem(.separator())
+        menu.sectionHeader("工具")
+        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }
+        addAction(menu, "全局取色器", .colorPicker)
+        menu.submenu("识别文字 / 二维码") { sub in
+            addAction(sub, "截图并识别文字", .captureAndOCR)
+            addAction(sub, "识别剪贴板图片中的文字", .ocrClipboardImage)
+            addAction(sub, "识别剪贴板中的二维码 / 条码", .decodeBarcodeInClipboard)
         }
         menu.add("打开截图工程…") { [weak self] in
             if let self { ShotProjectIO.open(in: self.app.pins) }
         }
-        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }
-        buildHistoryMenu(menu)
-        addAction(menu, "全局取色器", .colorPicker)
-        addAction(menu, "识别剪贴板图片中的文字", .ocrClipboardImage)
-        addAction(menu, "识别剪贴板中的二维码 / 条码", .decodeBarcodeInClipboard)
+
         menu.addItem(.separator())
         addAction(menu, "设置…", .openSettings, key: ",")
         addAction(menu, "权限与引导…", .showOnboarding)
@@ -191,8 +215,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private func buildHistoryMenu(_ menu: NSMenu) {
-        let entries = app.history.entries
-        menu.submenu("最近截图（点击复制，⌥ 点击贴出）") { sub in
+        menu.lazySubmenu("最近截图（点击复制，⌥ 点击贴出）") { [weak self] sub in
+            guard let self else { return }
+            let app = self.app
+            let entries = app.history.entries
             if entries.isEmpty {
                 sub.add("暂无", enabled: false) {}
             }
@@ -227,7 +253,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func buildPinHistoryMenu(_ menu: NSMenu) {
         let pins = app.pins
-        menu.submenu("贴图历史（恢复已关闭的贴图）") { sub in
+        menu.lazySubmenu("贴图历史（恢复已关闭的贴图）") { sub in
             if pins.history.entries.isEmpty { sub.add("暂无", enabled: false) {} }
             let f = DateFormatter()
             f.dateFormat = "MM-dd HH:mm:ss"

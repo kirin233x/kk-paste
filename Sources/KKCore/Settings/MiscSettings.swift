@@ -83,6 +83,8 @@ public struct OutputSettings: Codable, Equatable {
     public var shadow = ShadowStyle()
     /// 自定义命令：{file} 会被替换为图片路径。
     public var customCommands: [CustomCommand] = []
+    /// 上一次在保存对话框里选的目录（下次另存为时从这里开始）。
+    public var lastPanelDirectory: String = ""
 
     public init() {}
 
@@ -106,12 +108,18 @@ public struct OutputSettings: Codable, Equatable {
         addShadow = c.value(.addShadow, default: d.addShadow)
         shadow = c.value(.shadow, default: d.shadow)
         customCommands = c.value(.customCommands, default: d.customCommands)
+        lastPanelDirectory = c.value(.lastPanelDirectory, default: d.lastPanelDirectory)
     }
 
     private enum CodingKeys: String, CodingKey {
         case format, quality, fileNameTemplate, saveDirectory, autoSave, copyAsFile, counter
         case showPreview, previewOnLeft, previewSeconds, layoutPreset, applyLayout
-        case addBorder, border, addShadow, shadow, customCommands
+        case addBorder, border, addShadow, shadow, customCommands, lastPanelDirectory
+    }
+
+    /// 另存为对话框的起始目录：上一次选的目录（仍存在时），否则为保存目录。
+    public var panelDirectory: URL {
+        PanelDirectory.resolve(last: lastPanelDirectory, fallback: resolvedSaveDirectory)
     }
 
     public var resolvedSaveDirectory: URL {
@@ -144,5 +152,16 @@ public struct CustomCommand: Codable, Equatable, Identifiable {
             return command.replacingOccurrences(of: "{file}", with: quoted)
         }
         return command + " " + quoted
+    }
+}
+
+/// 「记住上一次保存位置」的判定。
+public enum PanelDirectory {
+    public static func resolve(last: String, fallback: URL, fileManager: FileManager = .default) -> URL {
+        guard !last.isEmpty else { return fallback }
+        let url = URL(fileURLWithPath: (last as NSString).expandingTildeInPath, isDirectory: true)
+        var isDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { return fallback }
+        return url
     }
 }

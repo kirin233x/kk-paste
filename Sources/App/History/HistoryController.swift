@@ -54,10 +54,21 @@ final class HistoryController {
         return ImageCodec.load(original ? store.originalURL(for: e) : store.finalURL(for: e))
     }
 
+    /// 缩略图缓存：菜单每次打开都要显示，不再每次从磁盘解码（历史条目内容不会变，按文件夹名缓存即可）。
+    private let thumbCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 200
+        return c
+    }()
+
     func thumbnail(at index: Int, maxPixel: Int) -> NSImage? {
         guard let e = store.entry(at: index) else { return nil }
+        let key = "\(e.folder)|\(maxPixel)" as NSString
+        if let cached = thumbCache.object(forKey: key) { return cached }
         guard let cg = ImageCodec.thumbnail(store.finalURL(for: e), maxPixel: maxPixel) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+        thumbCache.setObject(image, forKey: key)
+        return image
     }
 
     /// 复制第 index 张（0 为最新）到剪贴板。

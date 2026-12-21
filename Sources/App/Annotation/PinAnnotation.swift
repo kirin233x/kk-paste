@@ -10,6 +10,10 @@ final class PinAnnotation: AnnotationHost {
     private var toolbarPanel: NSPanel?
     private(set) var isActive = false
     private var mouseCaptured = false
+    /// 拖动模式下按住空白处拖动：起点（屏幕坐标）与当时贴图的位置。
+    private var panStart: (mouse: NSPoint, origin: NSPoint)?
+    /// 用户拖动过工具栏：工具栏相对贴图左下角的偏移。
+    private var toolbarOffset: NSPoint?
     var outputs = AnnotationToolbar.Outputs()
 
     init(pin: PinWindow, settings: SettingsModel) {
@@ -36,7 +40,7 @@ final class PinAnnotation: AnnotationHost {
         isActive = true
         pin.state.showAnnotations = true
         controller.renderer.baseImage = pin.content.staticImage
-        if controller.tool == nil { controller.tool = .rect }
+        // 默认是「拖动」模式（不选工具）：拖空白处移动图片，拖标注移动标注，选了工具再画
         pin.mouseInterceptor = { [weak self] kind, p, event in self?.handleMouse(kind, p, event) ?? false }
         pin.keyInterceptor = { [weak self] event in self?.handleKey(event) ?? false }
         showToolbar()
@@ -63,6 +67,11 @@ final class PinAnnotation: AnnotationHost {
         var outs = outputs
         outs.done = { [weak self] in self?.exit() }
         let bar = AnnotationToolbar(controller: controller, settings: settings, outputs: outs)
+        bar.movesWindow = true
+        bar.onUserMove = { [weak self] origin in
+            guard let self else { return }
+            self.toolbarOffset = NSPoint(x: origin.x - self.pin.frame.minX, y: origin.y - self.pin.frame.minY)
+        }
         bar.layoutSubtreeIfNeeded()
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: bar.fittingSize),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -84,12 +93,48 @@ final class PinAnnotation: AnnotationHost {
         guard let panel = toolbarPanel, let bar = panel.contentView else { return }
         bar.layoutSubtreeIfNeeded()
         let size = bar.fittingSize
-        let screen = pin.screen ?? NSScreen.main
+        let screen = pin.screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let vf = screen?.visibleFrame ?? .zero
-        var origin = NSPoint(x: pin.frame.maxX - size.width, y: pin.frame.minY - size.height - 6)
-        if origin.y < vf.minY { origin.y = pin.frame.maxY + 6 }
+        var origin: NSPoint
+        if let offset = toolbarOffset {
+            origin = NSPoint(x: pin.frame.minX + offset.x, y: pin.frame.minY + offset.y)
+        } else {
+            // 贴图下方 → 上方 → 都放不下（例如长图比屏幕还高）时贴在屏幕底部
+            origin = NSPoint(x: pin.frame.maxX - size.width, y: pin.frame.minY - size.height - 6)
+            if origin.y < vf.minY { origin.y = pin.frame.maxY + 6 }
+            if origin.y + size.height > vf.maxY { origin.y = vf.minY + 8 }
+        }
         origin.x = min(max(origin.x, vf.minX + 4), vf.maxX - size.width - 4)
+        origin.y = min(max(origin.y, vf.minY + 4), vf.maxY - size.height - 4)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    // MARK: 拖动图片
+
+    /// 滚轮 / 触控板滚动：移动图片（长图可以上下滚着看、着标注）。
+    func pan(with event: NSEvent) {
+        let k: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+        let o = pin.frame.origin
+        pin.setFrameOrigin(NSPoint(x: o.x + event.scrollingDeltaX * k, y: o.y - event.scrollingDeltaY * k))
+        positionToolbar()
+    }
+
+    private func beginPan() {
+        panStart = (NSEvent.mouseLocation, pin.frame.origin)
+        NSCursor.closedHand.push()
+    }
+
+    private func continuePan() {
+        guard let start = panStart else { return }
+        let p = NSEvent.mouseLocation
+        pin.setFrameOrigin(NSPoint(x: start.origin.x + p.x - start.mouse.x, y: start.origin.y + p.y - start.mouse.y))
+        positionToolbar()
+    }
+
+    private func endPan() {
+        guard panStart != nil else { return }
+        panStart = nil
+        NSCursor.pop()
     }
 
     // MARK: 事件
@@ -98,12 +143,20 @@ final class PinAnnotation: AnnotationHost {
         let px = pixelPoint(fromView: p)
         switch kind {
         case .down:
+            // 拖动模式：按在空白处拖动图片；按在标注上仍是选中 / 移动标注
+            if controller.tool == nil, !controller.isEditingText, !controller.hitsAnnotation(at: px) {
+                controller.clearSelection()
+                beginPan()
+                return true
+            }
             mouseCaptured = true
             controller.mouseDown(px, event: event)
         case .dragged:
+            if panStart != nil { continuePan(); return true }
             guard mouseCaptured else { return true }
             controller.mouseDragged(px, event: event)
         case .up:
+            if panStart != nil { endPan(); return true }
             guard mouseCaptured else { return true }
             mouseCaptured = false
             controller.mouseUp(px, event: event)
@@ -118,6 +171,12 @@ final class PinAnnotation: AnnotationHost {
         let combo = KeyCombo(event: event)
         if combo == KeyCombo(keyCode: KeyCodes.space) || combo == KeyCombo(keyCode: KeyCodes.escape) {
             exit()
+            return true
+        }
+        // H：切回拖动模式
+        if combo == KeyCombo(keyCode: 4), !controller.isEditingText {
+            controller.commitText()
+            controller.tool = nil
             return true
         }
         if combo == KeyCombo(keyCode: 6, modifiers: .command) { controller.performUndo(); return true }

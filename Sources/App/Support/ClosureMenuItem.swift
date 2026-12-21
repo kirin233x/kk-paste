@@ -30,11 +30,47 @@ extension NSMenu {
         return item
     }
 
+    /// 分组标题（macOS 14 的菜单分区标题，灰色小字，不可点击）。
+    func sectionHeader(_ title: String) {
+        addItem(NSMenuItem.sectionHeader(title: title))
+    }
+
+    /// 打开时才构建内容的子菜单：主菜单打开时不做任何耗时工作（例如读取历史缩略图）。
+    func lazySubmenu(_ title: String, image: String? = nil, build: @escaping (NSMenu) -> Void) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        if let image { item.image = NSImage(systemSymbolName: image, accessibilityDescription: nil) }
+        let sub = LazyMenu(title: title, build: build)
+        // 子菜单为空时 AppKit 不显示箭头，先放一个占位项，打开时替换
+        sub.addItem(NSMenuItem(title: "…", action: nil, keyEquivalent: ""))
+        item.submenu = sub
+        addItem(item)
+    }
+
     func submenu(_ title: String, build: (NSMenu) -> Void) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: title)
         build(sub)
         item.submenu = sub
         addItem(item)
+    }
+}
+
+/// 每次打开时调用 build 重新生成内容的菜单。
+final class LazyMenu: NSMenu, NSMenuDelegate {
+    private let build: (NSMenu) -> Void
+
+    init(title: String, build: @escaping (NSMenu) -> Void) {
+        self.build = build
+        super.init(title: title)
+        delegate = self
+        autoenablesItems = false
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        build(menu)
     }
 }

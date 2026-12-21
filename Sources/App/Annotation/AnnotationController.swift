@@ -156,6 +156,13 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         host?.annotationsDidChange()
     }
 
+    /// 取消选中（不改动文档）。
+    func clearSelection() {
+        guard !selection.isEmpty else { return }
+        selection.removeAll()
+        changed()
+    }
+
     func deleteSelection() {
         guard !selection.isEmpty else { return }
         let ids = selection

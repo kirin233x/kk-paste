@@ -108,7 +108,22 @@ final class PinHistory {
         return (content, meta, data)
     }
 
+    private let thumbCache: NSCache<NSUUID, NSImage> = {
+        let c = NSCache<NSUUID, NSImage>()
+        c.countLimit = 200
+        return c
+    }()
+
+    /// 带缓存的缩略图（菜单每次打开都要用）。
     func thumbnail(_ meta: Meta) -> NSImage? {
+        let key = meta.id as NSUUID
+        if let cached = thumbCache.object(forKey: key) { return cached }
+        let image = makeThumbnail(meta)
+        if let image { thumbCache.setObject(image, forKey: key) }
+        return image
+    }
+
+    private func makeThumbnail(_ meta: Meta) -> NSImage? {
         if let c = meta.color {
             let img = NSImage(size: NSSize(width: 32, height: 20))
             img.lockFocus()
