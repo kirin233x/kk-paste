@@ -74,9 +74,8 @@ final class ScreenCapturer {
         config.showsCursor = false
         config.captureResolution = .best
         config.colorSpaceName = CGColorSpace.sRGB
-        let image = try await withExtendedLifetime(config) {
-            try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        }
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        withExtendedLifetime(config) {}
         let local = space.localRect(fromCG: window.frame, in: info)
         var rect = PixelMath.pixelRect(fromLocal: local, scale: info.scale)
         if !rect.width.isFinite || !rect.height.isFinite || rect.isNull { rect = CGRect(x: 0, y: 0, width: image.width, height: image.height) }
