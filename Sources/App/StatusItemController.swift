@@ -125,31 +125,31 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         // 截图
         menu.sectionHeader("截图")
-        addAction(menu, "截图", .captureScreen)
-        addAction(menu, "截取全屏", .captureFullScreen)
-        addAction(menu, "截取活动窗口", .captureActiveWindow)
-        addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow)
-        addAction(menu, "截取上一次的区域", .captureLastRegion)
-        addAction(menu, "白板", .whiteboard)
-        addAction(menu, "透明白板", .transparentWhiteboard)
-        menu.submenu("更多截图方式") { sub in
-            addAction(sub, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed)
-            addAction(sub, "指定尺寸截图…", .captureFixedSize)
+        addAction(menu, "截图", .captureScreen, icon: .capture)
+        addAction(menu, "截取全屏", .captureFullScreen, icon: .fullScreen)
+        addAction(menu, "截取活动窗口", .captureActiveWindow, icon: .activeWindow)
+        addAction(menu, "单独截取活动窗口（透明背景）", .captureIsolatedWindow, icon: .isolatedWindow)
+        addAction(menu, "截取上一次的区域", .captureLastRegion, icon: .lastRegion)
+        addAction(menu, "白板", .whiteboard, icon: .whiteboard)
+        addAction(menu, "透明白板", .transparentWhiteboard, icon: .transparentWhiteboard)
+        menu.submenu("更多截图方式", icon: .moreCapture) { sub in
+            addAction(sub, "延时截图（\(app.settings.settings.capture.delaySeconds) 秒）", .captureDelayed, icon: .delayed)
+            addAction(sub, "指定尺寸截图…", .captureFixedSize, icon: .fixedSize)
             sub.addItem(.separator())
-            addAction(sub, "滚动截图（向下）", .scrollDown)
-            addAction(sub, "滚动截图（向右）", .scrollRight)
+            addAction(sub, "滚动截图（向下）", .scrollDown, icon: .scrollDown)
+            addAction(sub, "滚动截图（向右）", .scrollRight, icon: .scrollRight)
         }
 
         // 录制
         menu.addItem(.separator())
         menu.sectionHeader("录制")
-        addAction(menu, "录制区域…", .recordToggle)
+        addAction(menu, "录制区域…", .recordToggle, icon: .recordRegion)
         if app.router.canPerform(.recordToggle) {
-            menu.add("录制全屏") { [weak self] in self?.app.recording.beginFullScreen() }
-            menu.add("录制当前窗口") { [weak self] in self?.app.recording.beginFrontWindow() }
+            menu.add("录制全屏") { [weak self] in self?.app.recording.beginFullScreen() }.icon(.recordFullScreen)
+            menu.add("录制当前窗口") { [weak self] in self?.app.recording.beginFrontWindow() }.icon(.recordWindow)
         }
-        menu.submenu("GIF 与视频") { sub in
-            addAction(sub, "视频转 GIF…", .convertVideoToGIF)
+        menu.submenu("GIF 与视频", icon: .gifAndVideo) { sub in
+            addAction(sub, "视频转 GIF…", .convertVideoToGIF, icon: .videoToGIF)
             sub.add("打开剪贴板视频…") { [weak self] in
                 guard let self else { return }
                 let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
@@ -158,17 +158,18 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                     return
                 }
                 VideoPreviewWindowController.show(url: url, settings: self.app.settings)
-            }
+            }.icon(.clipboardVideo)
         }
 
         // 贴图
         menu.addItem(.separator())
         menu.sectionHeader("贴图")
-        addAction(menu, "剪贴板贴为贴图", .pinClipboard)
-        addAction(menu, app.pins.allHidden ? "显示所有贴图" : "隐藏所有贴图", .togglePinsVisibility)
-        menu.submenu("管理贴图") { sub in
-            addAction(sub, "取消所有贴图的鼠标穿透", .disablePinPassthrough)
-            addAction(sub, "关闭所有贴图", .closeAllPins)
+        addAction(menu, "剪贴板贴为贴图", .pinClipboard, icon: .pin)
+        let hidden = app.pins.allHidden
+        addAction(menu, hidden ? "显示所有贴图" : "隐藏所有贴图", .togglePinsVisibility, icon: hidden ? .showPins : .hidePins)
+        menu.submenu("管理贴图", icon: .managePins) { sub in
+            addAction(sub, "取消所有贴图的鼠标穿透", .disablePinPassthrough, icon: .passthroughOff)
+            addAction(sub, "关闭所有贴图", .closeAllPins, icon: .closeAll)
         }
         buildPinGroupMenu(menu)
         buildPinHistoryMenu(menu)
@@ -177,44 +178,45 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.sectionHeader("历史")
         buildHistoryMenu(menu)
-        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }
-        addAction(menu, "标注最近截图", .annotateLastCapture)
+        menu.add("预览最近截图") { [weak self] in self?.app.preview.restore() }.icon(.previewLast)
+        addAction(menu, "标注最近截图", .annotateLastCapture, icon: .annotateLast)
         menu.add("管理截图历史…") { [weak self] in
             if let self { HistoryBrowser.show(app: self.app) }
-        }
+        }.icon(.historyBrowser)
 
         // 工具
         menu.addItem(.separator())
         menu.sectionHeader("工具")
-        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }
-        addAction(menu, "全局取色器", .colorPicker)
-        menu.submenu("识别文字 / 二维码") { sub in
-            addAction(sub, "截图并识别文字", .captureAndOCR)
-            addAction(sub, "识别剪贴板图片中的文字", .ocrClipboardImage)
-            addAction(sub, "识别剪贴板中的二维码 / 条码", .decodeBarcodeInClipboard)
+        menu.add("背景与拼图…") { [weak self] in self?.app.chooseLayoutImages() }.icon(.layout)
+        addAction(menu, "全局取色器", .colorPicker, icon: .colorPicker)
+        menu.submenu("识别文字 / 二维码", icon: .recognize) { sub in
+            addAction(sub, "截图并识别文字", .captureAndOCR, icon: .recognize)
+            addAction(sub, "识别剪贴板图片中的文字", .ocrClipboardImage, icon: .ocrClipboard)
+            addAction(sub, "识别剪贴板中的二维码 / 条码", .decodeBarcodeInClipboard, icon: .barcode)
         }
         menu.add("打开截图工程…") { [weak self] in
             if let self { ShotProjectIO.open(in: self.app.pins) }
-        }
+        }.icon(.openProject)
 
         menu.addItem(.separator())
-        addAction(menu, "设置…", .openSettings, key: ",")
-        addAction(menu, "权限与引导…", .showOnboarding)
-        menu.add("登录时启动", state: LaunchAtLogin.isOn) { [weak self] in self?.toggleLaunchAtLogin() }
+        addAction(menu, "设置…", .openSettings, key: ",", icon: .settings)
+        addAction(menu, "权限与引导…", .showOnboarding, icon: .onboarding)
+        menu.add("登录时启动", state: LaunchAtLogin.isOn) { [weak self] in self?.toggleLaunchAtLogin() }.icon(.launchAtLogin)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 kkpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "退出 kkpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").icon(.quit))
     }
 
-    private func addAction(_ menu: NSMenu, _ title: String, _ action: AppAction, key: String = "") {
+    private func addAction(_ menu: NSMenu, _ title: String, _ action: AppAction, key: String = "", icon: MenuIcon? = nil) {
         guard app.router.canPerform(action) else { return }
         let item = menu.add(title, key: key) { [weak self] in self?.app.router.perform(action) }
+        if let icon { item.icon(icon) }
         if key.isEmpty, let combo = app.settings.combo(for: action) {
             KeyEquivalent.apply(combo, to: item)
         }
     }
 
     private func buildHistoryMenu(_ menu: NSMenu) {
-        menu.lazySubmenu("最近截图（点击复制，⌥ 点击贴出）") { [weak self] sub in
+        menu.lazySubmenu("最近截图（点击复制，⌥ 点击贴出）", icon: .recentCaptures) { [weak self] sub in
             guard let self else { return }
             let app = self.app
             let entries = app.history.entries
@@ -252,7 +254,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func buildPinHistoryMenu(_ menu: NSMenu) {
         let pins = app.pins
-        menu.lazySubmenu("贴图历史（恢复已关闭的贴图）") { sub in
+        menu.lazySubmenu("贴图历史（恢复已关闭的贴图）", icon: .pinHistory) { sub in
             if pins.history.entries.isEmpty { sub.add("暂无", enabled: false) {} }
             let f = DateFormatter()
             f.dateFormat = "MM-dd HH:mm:ss"
@@ -271,7 +273,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func buildPinGroupMenu(_ menu: NSMenu) {
         let pins = app.pins
-        menu.submenu("贴图组：\(pins.currentGroup)") { sub in
+        menu.submenu("贴图组：\(pins.currentGroup)", icon: .pinGroups) { sub in
             for g in pins.groups {
                 let count = pins.pins.filter { $0.state.group == g }.count
                 sub.add("\(g)（\(count)）", state: g == pins.currentGroup) { pins.switchGroup(to: g) }
