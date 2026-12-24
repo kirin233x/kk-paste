@@ -62,6 +62,7 @@ struct AdvancedPane: View {
                     }
                     Text("右键或按住 ⌃ 单击时显示菜单。").font(.caption).foregroundStyle(.secondary)
                 }
+                Toggle("菜单图标使用彩色（按分区着色）", isOn: model.binding(\.advanced.coloredMenuIcons))
             }
             Section("命令行工具") {
                 if let link = cliLink {

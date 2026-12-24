@@ -87,7 +87,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         keyWatcher.start()
     }
 
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        MenuIconRenderer.willHighlight(item)
+    }
+
     func menuDidClose(_ menu: NSMenu) {
+        MenuIconRenderer.willHighlight(nil)
         menuIsOpen = false
         keyWatcher.stop()
         // 截图界面是在菜单还开着时出现的，菜单关闭后把键盘焦点交回截图界面
@@ -119,6 +124,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        MenuIconRenderer.colored = app.settings.settings.advanced.coloredMenuIcons
         if let custom = app.statusMenuOverride?() {
             custom.forEach { menu.addItem($0) }
             return

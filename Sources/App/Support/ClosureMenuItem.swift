@@ -51,6 +51,7 @@ extension NSMenu {
     func submenu(_ title: String, icon: MenuIcon? = nil, build: (NSMenu) -> Void) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: title)
+        sub.delegate = MenuIconRenderer.highlighter
         build(sub)
         item.submenu = sub
         if let icon { item.icon(icon) }
@@ -59,15 +60,104 @@ extension NSMenu {
     }
 }
 
+@MainActor
 extension NSMenuItem {
-    /// 设置菜单图标：SF Symbol 单色模板图，系统按深色 / 浅色和高亮状态自动着色。
+    /// 设置菜单图标（彩色或单色由设置决定，见 MenuIconRenderer）。
     @discardableResult
     func icon(_ icon: MenuIcon) -> NSMenuItem {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let image = NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        image?.isTemplate = true
-        self.image = image
+        let images = MenuIconRenderer.images(for: icon)
+        image = images.normal
+        if let highlighted = images.highlighted {
+            MenuIconRenderer.register(self, normal: images.normal, highlighted: highlighted)
+        }
         return self
+    }
+}
+
+/// 菜单图标的绘制：
+/// - 所有图标装进同样大小的方框，按外形等比缩放居中（宽扁符号与圆形符号视觉大小一致）；
+/// - 彩色模式按分区着色；菜单项高亮时背景是强调色，彩色图标会看不清，此时换成白色版本。
+@MainActor
+enum MenuIconRenderer {
+    /// 是否使用彩色图标（由设置同步）。
+    static var colored = true
+
+    /// 图标方框大小（point）与符号最长边。
+    private static let canvas = NSSize(width: 18, height: 16)
+    private static let box = NSSize(width: 15, height: 15)
+
+    static func color(for tint: MenuIconTint) -> NSColor {
+        switch tint {
+        case .capture: return .systemBlue
+        case .record: return .systemRed
+        case .pin: return .systemOrange
+        case .history: return .systemPurple
+        case .tools: return .systemGreen
+        case .app: return .systemGray
+        }
+    }
+
+    /// normal：平时显示；highlighted：高亮时显示（仅彩色模式需要，单色模板图由系统自动反白）。
+    static func images(for icon: MenuIcon) -> (normal: NSImage?, highlighted: NSImage?) {
+        guard let symbol = NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 30, weight: .medium)) else { return (nil, nil) }
+        if !colored {
+            return (draw(symbol, tint: nil), nil)
+        }
+        let c = color(for: icon.tint)
+        return (draw(symbol, tint: c), draw(symbol, tint: .white))
+    }
+
+    /// 把符号按外形等比缩放画进统一方框。tint 为 nil 时生成模板图（系统着色）。
+    private static func draw(_ symbol: NSImage, tint: NSColor?) -> NSImage {
+        let fitted = IconFitting.fit(symbol.size, in: box)
+        let rect = NSRect(x: (canvas.width - box.width) / 2 + fitted.minX,
+                          y: (canvas.height - box.height) / 2 + fitted.minY,
+                          width: fitted.width, height: fitted.height)
+        let image = NSImage(size: canvas, flipped: false) { _ in
+            symbol.draw(in: rect)
+            if let tint {
+                tint.set()
+                rect.fill(using: .sourceAtop)
+            }
+            return true
+        }
+        image.isTemplate = tint == nil
+        return image
+    }
+
+    // MARK: 高亮时换图
+
+    private final class Pair {
+        let normal: NSImage?
+        let highlighted: NSImage
+        init(normal: NSImage?, highlighted: NSImage) { self.normal = normal; self.highlighted = highlighted }
+    }
+
+    private static let pairs = NSMapTable<NSMenuItem, Pair>.weakToStrongObjects()
+    private static weak var current: NSMenuItem?
+
+    static func register(_ item: NSMenuItem, normal: NSImage?, highlighted: NSImage) {
+        pairs.setObject(Pair(normal: normal, highlighted: highlighted), forKey: item)
+    }
+
+    /// 由各菜单的 delegate 在 menu(_:willHighlight:) 中调用。
+    static func willHighlight(_ item: NSMenuItem?) {
+        if let old = current, let pair = pairs.object(forKey: old) { old.image = pair.normal }
+        current = item
+        if let item, item.isEnabled, let pair = pairs.object(forKey: item) { item.image = pair.highlighted }
+    }
+
+    /// 普通子菜单的 delegate：只负责高亮换图。
+    static let highlighter = Highlighter()
+
+    final class Highlighter: NSObject, NSMenuDelegate {
+        func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+            MainActor.assumeIsolated { MenuIconRenderer.willHighlight(item) }
+        }
+        func menuDidClose(_ menu: NSMenu) {
+            MainActor.assumeIsolated { MenuIconRenderer.willHighlight(nil) }
+        }
     }
 }
 
@@ -88,5 +178,13 @@ final class LazyMenu: NSMenu, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         build(menu)
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        MainActor.assumeIsolated { MenuIconRenderer.willHighlight(item) }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        MainActor.assumeIsolated { MenuIconRenderer.willHighlight(nil) }
     }
 }

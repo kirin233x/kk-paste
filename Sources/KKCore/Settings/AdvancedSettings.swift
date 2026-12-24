@@ -31,6 +31,8 @@ public struct AdvancedSettings: Codable, Equatable {
     public var statusLeftClick: StatusClickBehavior = .showMenu
     /// statusLeftClick 为 performAction 时执行的动作（AppAction.rawValue）。
     public var statusLeftClickAction: String = AppAction.captureScreen.rawValue
+    /// 菜单栏菜单的图标使用彩色（按分区着色）；关闭则为系统单色图标。
+    public var coloredMenuIcons = true
 
     public init() {}
 
@@ -44,6 +46,7 @@ public struct AdvancedSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case hotCornersEnabled, hotCorners, hotCornerDelay, ignoredBundleIDs, statusLeftClick, statusLeftClickAction
+        case coloredMenuIcons
     }
 
     public init(from decoder: Decoder) throws {
@@ -55,6 +58,7 @@ public struct AdvancedSettings: Codable, Equatable {
         ignoredBundleIDs = c.value(.ignoredBundleIDs, default: d.ignoredBundleIDs)
         statusLeftClick = c.value(.statusLeftClick, default: d.statusLeftClick)
         statusLeftClickAction = c.value(.statusLeftClickAction, default: d.statusLeftClickAction)
+        coloredMenuIcons = c.value(.coloredMenuIcons, default: d.coloredMenuIcons)
     }
 }
 
