@@ -39,7 +39,8 @@ extension NSMenu {
     /// 打开时才构建内容的子菜单：主菜单打开时不做任何耗时工作（例如读取历史缩略图）。
     func lazySubmenu(_ title: String, icon: MenuIcon? = nil, build: @escaping (NSMenu) -> Void) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        if let icon { item.icon(icon) }
+        // 菜单只在主线程构建；NSMenu 扩展本身未标注 actor，这里显式声明在主线程执行
+        if let icon { MainActor.assumeIsolated { _ = item.icon(icon) } }
         let sub = LazyMenu(title: title, build: build)
         // 子菜单为空时 AppKit 不显示箭头，先放一个占位项，打开时替换
         sub.addItem(NSMenuItem(title: "…", action: nil, keyEquivalent: ""))
@@ -51,10 +52,12 @@ extension NSMenu {
     func submenu(_ title: String, icon: MenuIcon? = nil, build: (NSMenu) -> Void) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: title)
-        sub.delegate = MenuIconRenderer.highlighter
+        MainActor.assumeIsolated {
+            sub.delegate = MenuIconRenderer.highlighter
+            if let icon { _ = item.icon(icon) }
+        }
         build(sub)
         item.submenu = sub
-        if let icon { item.icon(icon) }
         addItem(item)
         return item
     }
