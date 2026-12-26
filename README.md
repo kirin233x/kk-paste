@@ -1,10 +1,37 @@
 # kkpaste
 
-macOS 菜单栏截图 / 贴图 / 标注 / 录屏 / GIF 工具。只在菜单栏运行（没有 Dock 图标），主要通过快捷键使用。
+> macOS 菜单栏里的截图、贴图、标注、录屏、GIF 一体工具。按快捷键就能用，只依赖系统框架，不联网、不上报任何数据。
 
-- 系统要求：macOS 14 及以上（录制麦克风需要 macOS 15）
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-555) ![Swift](https://img.shields.io/badge/Swift-native-F05138) ![No network](https://img.shields.io/badge/network-none-2ea44f)
+
+**English:** An all-in-one native macOS menu bar tool for screenshots, pinned images, annotation, OCR, screen recording and GIF export. Keyboard-driven, built only on system frameworks, and it never goes online.
+
+<!-- 演示占位：录一段 10 秒左右的 GIF（截图 → 标注 → 贴图），放到 docs/demo.gif 后取消下一行注释 -->
+<!-- ![kkpaste 演示](docs/demo.gif) -->
+
+## 一句话看懂能做什么
+
+- **截图**：自动识别窗口和窗口里的 UI 元素，单击就选中；像素级移动和缩放选区；矩形、箭头、马赛克、模糊、序号等标注。
+- **贴图**：把截图或剪贴板钉在屏幕最上层，缩放、旋转、调透明度、鼠标穿透、分组。
+- **长截图**：手动滚动接图，识别固定的顶栏和底栏；超长文章分块写进一张 PNG，不会把内存撑满。
+- **文字识别**：截图、贴图、剪贴板都能识别文字和二维码。
+- **录屏和 GIF**：点击高亮、演示录制（点击自动放大、平滑光标、摄像头画中画），裁剪首尾后导出视频或 GIF。
+- **命令行**：`kkpaste snip / pin / ocr / record`，方便接进脚本和自动化。
+
+## 技术亮点
+
+- 截图和录屏基于 **ScreenCaptureKit**，文字识别用 **Vision**，窗口和 UI 元素检测用辅助功能 API。
+- 长图文字识别先分块再识别，避免 Vision 把超高图片整张缩小后漏字。
+- 超过 32,000 px 的长截图按原始像素分块写入一张 PNG。
+- 命令行工具通过本地 Unix socket 把命令转给正在运行的 App，App 没开时自动启动。
+- 核心逻辑放在独立的 `KKCore` framework 里，带单元测试；工程用 XcodeGen 生成。
+
+## 系统要求
+
+- 只在菜单栏运行（没有 Dock 图标），主要通过快捷键使用
+- macOS 14 及以上（录制麦克风需要 macOS 15）
 - 只依赖系统框架：ScreenCaptureKit、Vision、AVFoundation、ImageIO、Carbon（全局快捷键）
-- 不联网、不上报任何数据。可选的 gifski 和 cwebp 仅在本机 Homebrew 的两个标准 bin 目录查找，不自动安装
+- 可选的 gifski 和 cwebp 仅在本机 Homebrew 的两个标准 bin 目录查找，不自动安装
 
 ## 安装（下载构建好的包）
 
